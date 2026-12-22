@@ -24,7 +24,7 @@ const users: U[] = (r.documents ?? []).map((d: any) => {
   return {
     uid: d.name.split('/').pop(),
     name: d.fields?.name?.stringValue ?? '',
-    look: appearanceKey({ skin: num('skin'), hair: num('hair'), hairStyle: a.hairStyle?.stringValue, top: num('top'), bottom: num('bottom'), shoes: num('shoes') } as never),
+    look: appearanceKey({ skin: num('skin'), hair: num('hair'), hairStyle: a.hairStyle?.stringValue, top: num('top'), bottom: num('bottom'), shoes: num('shoes'), topStyle: a.topStyle?.stringValue, bottomStyle: a.bottomStyle?.stringValue, eyes: a.eyes?.stringValue, blush: a.blush?.booleanValue } as never),
     at: d.fields?.createdAt?.timestampValue ?? '',
   };
 });

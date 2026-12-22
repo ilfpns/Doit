@@ -1,5 +1,6 @@
 import { FieldValue, type DocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import {
+  APPEARANCE_EXTRA_KEYS,
   STATS,
   appearanceKey,
   isDrinkId,
@@ -12,7 +13,7 @@ import {
 import { callable, db, HttpsError, requireString } from './util';
 
 /*
- * 닉네임과 외형(기본 6가지)은 다른 사람과 겹칠 수 없다.
+ * 닉네임과 외형(기본 6가지 + 옷 종류·눈·볼터치)은 다른 사람과 겹칠 수 없다.
  * names/{nicknameKey}, looks/{appearanceKey} 문서에 { uid } 를 적어 "선점"하고,
  * 이 컬렉션들은 규칙이 없어서 서버(Admin SDK)만 읽고 쓴다.
  * 이 기능 전에 만든 계정은 선점 문서가 없으므로, 그 사람이 createProfile/updateAppearance 를
@@ -34,6 +35,8 @@ function requireAppearance(v: unknown): Appearance {
   const raw = v as Record<string, unknown>;
   const a = normalizeAppearance(raw as Partial<Appearance>);
   for (const k of Object.keys(a) as (keyof Appearance)[]) {
+    // 나중에 생긴 항목(옷 종류·눈·볼터치)은 예전 클라이언트가 안 보낼 수 있다. 빠지면 기본값
+    if (raw[k] === undefined && (APPEARANCE_EXTRA_KEYS as string[]).includes(k)) continue;
     if (raw[k] !== a[k]) throw new HttpsError('invalid-argument', '외형 값이 올바르지 않아요.');
   }
   return a;
@@ -72,7 +75,7 @@ async function planNameBackfill(tx: Transaction, uid: string, current: unknown):
   return snap.exists ? noop : (t) => t.set(nameRef(key), claimData(uid));
 }
 
-/** 아무도 안 쓰는 랜덤 외형. 경우의 수가 4만 개 넘게 있어서 몇 번이면 찾는다. */
+/** 아무도 안 쓰는 랜덤 외형. 경우의 수가 아주 많아서 몇 번이면 찾는다. */
 async function freeRandomLook(tx: Transaction): Promise<Appearance> {
   for (let i = 0; i < 20; i++) {
     const a = randomAppearance();

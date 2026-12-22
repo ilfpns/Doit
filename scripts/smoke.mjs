@@ -46,7 +46,7 @@ const uidD = D.auth.currentUser.uid;
 
 // 닉네임은 전체에서 겹칠 수 없으므로 실행마다 다른 이름을 쓴다 (에뮬레이터 데이터를 재사용해도 통과하도록).
 const RUN = Date.now().toString(36).slice(-4);
-// looks/{key} 와 같은 형식 (shared/src/unique.ts appearanceKey)
+// looks/{key} 와 같은 형식 (shared/src/unique.ts appearanceKey). 옷 종류·눈·볼터치가 기본값이면 기본 6가지만 쓴다
 const lookKey = (a) => `${a.skin}-${a.hair}-${a.hairStyle}-${a.top}-${a.bottom}-${a.shoes}`;
 const STYLES = ['short', 'long', 'spiky', 'bob'];
 /** 아직 아무도 안 쓰는 외형 */
@@ -117,6 +117,7 @@ assert.equal(lookKey((await admin.doc(`users/${uidC}`).get()).get('appearance'))
 console.log('  풀린 외형은 다른 사람이 쓸 수 있음');
 await rejects(A.call('updateAppearance', { appearance: lookA }), 'already-exists', '남이 쓰는 외형으로 변경 거부');
 await rejects(A.call('updateAppearance', { appearance: { ...newA, hairStyle: 'mohawk' } }), 'invalid-argument', '잘못된 외형 값으로 변경 거부');
+await rejects(A.call('updateAppearance', { appearance: { ...newA, topStyle: 'tux' } }), 'invalid-argument', '잘못된 옷 종류로 변경 거부');
 assert.equal((await admin.doc(`looks/${lookKey(lookC)}`).get()).exists, false, 'C 의 예전 외형도 풀림');
 
 // 이 기능 전에 만든 계정(선점 문서 없음): 다른 요청을 할 때 대신 선점해 둔다
