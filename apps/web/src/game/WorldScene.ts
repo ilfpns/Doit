@@ -1153,6 +1153,8 @@ export class WorldScene extends Phaser.Scene {
     }
     for (const [uid, state] of Object.entries(others)) {
       if ((state.floor ?? 1) !== myFloor) continue;
+      // 화면이 뜨기 전 처음 값 (0,0) 을 보낸 예전 버전: 벽 모서리에 떠 보이니 그리지 않는다
+      if (!state.col && !state.row) continue;
       const lookKey = JSON.stringify(state.appearance) + state.name + JSON.stringify(state.equipped ?? {});
       const r = this.remotes.get(uid);
       if (!r) {

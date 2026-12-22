@@ -4,7 +4,7 @@ import { onChildAdded, onChildChanged, onChildRemoved, onDisconnect, onValue, re
 import { signOut } from 'firebase/auth';
 import { PLAZA_ROOM, isCafeId, normalizeAppearance } from '@doit/shared';
 import { auth, rtdb, useEmulators } from '../firebase/client';
-import { buildLounge } from '../game/world/cafe';
+import { buildFloor, buildLounge } from '../game/world/cafe';
 import { FACING_ANGLE } from '../game/avatar/model';
 import { call } from '../firebase/api';
 import { useAuthStore } from '../stores/auth';
@@ -93,6 +93,12 @@ export function usePresence(emote: PresenceState['emote']) {
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const snapshot = (): PresenceState => {
+      // 게임 화면이 아직 안 떴으면(백그라운드 탭에서 열면 브라우저가 화면을 멈춰 둔다) 위치가 처음 값 (0,0) 이다.
+      // 그대로 보내면 남들 화면에서 뒤쪽 벽 모서리에 떠 보이니, 그 층 입구 자리로 잡아 둔다
+      if (!useGameStore.getState().pos.col && !useGameStore.getState().pos.row) {
+        const { spawn } = buildFloor(useGameStore.getState().floor);
+        useGameStore.setState((g) => ({ pos: { ...g.pos, col: spawn.col + 0.5, row: spawn.row + 0.5 } }));
+      }
       const g = useGameStore.getState();
       const sess = useStudyStore.getState().session;
       return {
