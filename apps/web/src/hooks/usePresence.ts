@@ -30,6 +30,45 @@ function roomOf(classId: string | null | undefined, floor: number, visit: string
   return isCafeId(classId) ? classId : PLAZA_ROOM;
 }
 
+/**
+ * 새로고침해도 같은 탭이면 마지막 자리를 기억한다 (sessionStorage).
+ * 백그라운드 탭이 새 버전으로 새로고침되면 게임 화면이 안 떠서, 이게 없으면 작업 중인데 입구에 서 있는 걸로 보인다
+ */
+const LAST_KEY = 'doit:last';
+let lastSaved = 0;
+useGameStore.subscribe((s, p) => {
+  if (s.pos === p.pos && s.seatId === p.seatId && s.floor === p.floor) return;
+  if ((!s.pos.col && !s.pos.row) || Date.now() - lastSaved < 1000) return;
+  lastSaved = Date.now();
+  try {
+    sessionStorage.setItem(LAST_KEY, JSON.stringify({ floor: s.floor, pos: s.pos, seatId: s.seatId, at: Date.now() }));
+  } catch {
+    /* 저장 못 해도 입구에서 시작할 뿐 */
+  }
+});
+
+function restoreOrSpawn() {
+  const g = useGameStore.getState();
+  let last: { floor: number; pos: typeof g.pos; seatId: string | null; at: number } | null = null;
+  try {
+    last = JSON.parse(sessionStorage.getItem(LAST_KEY) ?? 'null');
+  } catch {
+    last = null;
+  }
+  if (last && last.floor === g.floor && Date.now() - last.at < 30 * 60_000 && last.pos?.col) {
+    const seated = !!last.seatId;
+    useGameStore.setState({
+      pos: last.pos,
+      seatId: last.seatId,
+      // 나중에 탭을 보면 게임 화면이 그 자리에 앉은 채로 시작한다
+      ...(g.arrivedVia ? {} : { arrivedVia: 'wake' as const, wakeAt: { col: Math.floor(last.pos.col), row: Math.floor(last.pos.row), facing: last.pos.facing, seated } }),
+    });
+    return;
+  }
+  const { spawn } = buildFloor(g.floor);
+  useGameStore.setState({ pos: { ...g.pos, col: spawn.col + 0.5, row: spawn.row + 0.5 } });
+}
+
 export function useRoomId(): string | null {
   const classId = useAuthStore((s) => s.profile?.classId ?? null);
   const floor = useGameStore((s) => s.floor);
@@ -99,11 +138,8 @@ export function usePresence(emote: PresenceState['emote']) {
 
     const snapshot = (): PresenceState => {
       // 게임 화면이 아직 안 떴으면(백그라운드 탭에서 열면 브라우저가 화면을 멈춰 둔다) 위치가 처음 값 (0,0) 이다.
-      // 그대로 보내면 남들 화면에서 뒤쪽 벽 모서리에 떠 보이니, 그 층 입구 자리로 잡아 둔다
-      if (!useGameStore.getState().pos.col && !useGameStore.getState().pos.row) {
-        const { spawn } = buildFloor(useGameStore.getState().floor);
-        useGameStore.setState((g) => ({ pos: { ...g.pos, col: spawn.col + 0.5, row: spawn.row + 0.5 } }));
-      }
+      // 그대로 보내면 남들 화면에서 뒤쪽 벽 모서리에 떠 보이니, 새로고침 전 자리(앉아서 작업 중이었으면 그 자리)로, 없으면 그 층 입구로
+      if (!useGameStore.getState().pos.col && !useGameStore.getState().pos.row) restoreOrSpawn();
       const g = useGameStore.getState();
       const sess = useStudyStore.getState().session;
       return {
