@@ -35,16 +35,27 @@ function roomOf(classId: string | null | undefined, floor: number, visit: string
  * 백그라운드 탭이 새 버전으로 새로고침되면 게임 화면이 안 떠서, 이게 없으면 작업 중인데 입구에 서 있는 걸로 보인다
  */
 const LAST_KEY = 'doit:last';
-let lastSaved = 0;
-useGameStore.subscribe((s, p) => {
-  if (s.pos === p.pos && s.seatId === p.seatId && s.floor === p.floor) return;
-  if ((!s.pos.col && !s.pos.row) || Date.now() - lastSaved < 1000) return;
-  lastSaved = Date.now();
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+const saveLast = () => {
+  saveTimer = null;
+  const s = useGameStore.getState();
+  if (!s.pos.col && !s.pos.row) return;
   try {
     sessionStorage.setItem(LAST_KEY, JSON.stringify({ floor: s.floor, pos: s.pos, seatId: s.seatId, at: Date.now() }));
   } catch {
     /* 저장 못 해도 입구에서 시작할 뿐 */
   }
+};
+useGameStore.subscribe((s, p) => {
+  if (s.pos === p.pos && s.seatId === p.seatId && s.floor === p.floor) return;
+  // 앉기·일어나기·층 이동은 바로 저장한다 (걷다가 앉은 순간을 놓치면 "작업 중인데 의자 옆에 서 있음"이 된다)
+  if (s.seatId !== p.seatId || s.floor !== p.floor || s.pos.pose !== p.pos.pose) {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveLast();
+    return;
+  }
+  // 걷는 중 위치는 1초에 한 번, 마지막 값은 꼭 남긴다
+  saveTimer ??= setTimeout(saveLast, 1000);
 });
 
 function restoreOrSpawn() {
