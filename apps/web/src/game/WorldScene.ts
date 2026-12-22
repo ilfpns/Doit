@@ -378,6 +378,8 @@ export class WorldScene extends Phaser.Scene {
     const c = Math.floor(col);
     const r = Math.floor(row);
     if (this.map.blocked[r]?.[c] !== false) return false;
+    // 소파·벤치 칸엔 걸어 들어가지 않는다 (앉을 때만). 그 칸에 서 있으면 빠져나오는 건 된다
+    if (this.map.soft[r]?.[c] && (c !== Math.floor(this.player.col) || r !== Math.floor(this.player.row))) return false;
     return Math.abs(this.heightAt(c, r) - this.heightAt(this.player.col, this.player.row)) <= STEP_HEIGHT;
   }
 
@@ -428,10 +430,11 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private walkTo(goal: Tile, seat: Seat | null = null, exact?: Tile) {
-    const start = { col: Math.floor(this.player.col), row: Math.floor(this.player.row) };
+    // 소파·벤치에 앉아 있었으면 일어나며 내려설 칸에서 출발한다
+    const start = (this.seat && this.stepOffSpot()) || { col: Math.floor(this.player.col), row: Math.floor(this.player.row) };
     const tiles =
-      findPath(this.blockedWithPeople(goal), start, goal, 6000, this.map.heights, STEP_HEIGHT) ??
-      findPath(this.map.blocked, start, goal, 6000, this.map.heights, STEP_HEIGHT);
+      findPath(this.withSoft(this.blockedWithPeople(goal), start, goal), start, goal, 6000, this.map.heights, STEP_HEIGHT) ??
+      findPath(this.withSoft(this.map.blocked.map((row) => row.slice()), start, goal), start, goal, 6000, this.map.heights, STEP_HEIGHT);
     if (!tiles) return false;
     this.finalGoal = { goal, seat };
     this.stopAct();
@@ -583,13 +586,13 @@ export class WorldScene extends Phaser.Scene {
     this.baristaTask.busyUntil = now + 2500;
     this.player.setPose('stand', Math.atan2(b.row - this.player.row, b.col - this.player.col));
     if (now < this.coffeeReadyAt) {
-      this.toast('커피는 금방 또 드릴게요 ☕');
+      this.toast('커피는 금방 또 드릴게요');
       return;
     }
     this.coffeeReadyAt = now + 6000;
     this.time.delayedCall(650, () => {
       if (!this.player || this.exited) return;
-      this.toast('따뜻한 커피 나왔어요 ☕');
+      this.toast('따뜻한 커피 나왔어요');
       this.popCoffee();
     });
   }
@@ -716,7 +719,12 @@ export class WorldScene extends Phaser.Scene {
       const c = a.col + ((b.col - a.col) * i) / n;
       const r = a.row + ((b.row - a.row) * i) / n;
       for (const [oc, or] of [[0.2, 0.2], [-0.2, 0.2], [0.2, -0.2], [-0.2, -0.2]] as const) {
-        if (this.map.blocked[Math.floor(r + or)]?.[Math.floor(c + oc)] !== false) return false;
+        const tc = Math.floor(c + oc);
+        const tr = Math.floor(r + or);
+        if (this.map.blocked[tr]?.[tc] !== false) return false;
+        // 지름길도 소파·벤치를 가로지르지 않게 (출발·도착 칸은 괜찮다)
+        const end = (t: Tile) => Math.floor(t.col) === tc && Math.floor(t.row) === tr;
+        if (this.map.soft[tr]?.[tc] && !end(a) && !end(b)) return false;
       }
       const h = this.heightAt(c, r);
       if (Math.abs(h - prevH) > STEP_HEIGHT) return false;
@@ -846,6 +854,16 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** 다른 사람이 서 있는 칸은 막힌 것으로 보고 길을 찾는다 (목적지와 내가 서 있는 칸은 예외) */
+  /** 소파·벤치 칸을 막힌 칸으로 (지금 선 칸과 목적지 칸만 빼고): 가구를 밟고 지나가지 않게 */
+  private withSoft(b: boolean[][], start: Tile, goal: Tile) {
+    this.map.soft.forEach((row, r) =>
+      row.forEach((soft, c) => {
+        if (soft && !(c === start.col && r === start.row) && !(c === goal.col && r === goal.row)) b[r]![c] = true;
+      }),
+    );
+    return b;
+  }
+
   private blockedWithPeople(goal: Tile) {
     const b = this.map.blocked.map((row) => row.slice());
     const mc = Math.floor(this.player.col);
@@ -896,12 +914,29 @@ export class WorldScene extends Phaser.Scene {
     gameEvents.emit('seated', seat.zone);
   }
 
+  /** 소파·벤치 칸에 있으면 내려설 칸: 바라보는 쪽(앞) 먼저, 없으면 가까운 빈칸. 가구 칸이 아니면 null */
+  private stepOffSpot(): Tile | null {
+    const c = Math.floor(this.player.col);
+    const r = Math.floor(this.player.row);
+    if (!this.map.soft[r]?.[c]) return null;
+    const front = { pc: [1, 0], nc: [-1, 0], pr: [0, 1], nr: [0, -1] }[this.seat?.facing ?? 'pr'] ?? [0, 1];
+    const dirs = [front, [0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+    return (
+      dirs
+        .map(([dc, dr]) => ({ col: c + dc!, row: r + dr! }))
+        .find((t) => this.map.blocked[t.row]?.[t.col] === false && !this.map.soft[t.row]?.[t.col]) ?? null
+    );
+  }
+
   private standUp() {
     if (!this.seat) return;
+    // 소파·벤치에서 일어나면 가구 밖 바로 옆 칸으로 내려선다 (가구 안에 선 채로 겹쳐 보이지 않게). 앉은 방향을 알아야 해서 자리를 비우기 전에 고른다
+    const out = this.stepOffSpot();
     this.seat = null;
     this.leaveArmedUntil = 0;
     this.leaveHint?.setVisible(false);
     this.player.setPose('stand');
+    if (out) this.player.setTilePos(out.col + 0.5, out.row + 0.5);
     this.publish(true);
   }
 

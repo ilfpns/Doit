@@ -41,6 +41,8 @@ export interface Portal {
 export interface CafeMap extends WorldMap {
   floor: Floor;
   kind: 'cafe' | 'lounge' | 'plaza' | 'meeting';
+  /** 앉을 수 있는 가구(소파·벤치·데이베드) 칸: 지나다닐 수는 없고 앉으러 들어갈 때만 들어간다 */
+  soft: boolean[][];
   portals: Portal[];
   furniture: Furniture[];
   rugs: { col: number; row: number; w: number; d: number; color: number; border: number }[];
@@ -80,14 +82,16 @@ function builder(floor: Floor, cols: number, rows: number) {
   const block = (c: number, r: number, w = 1, d = 1) => {
     for (let y = r; y < r + d; y++) for (let x = c; x < c + w; x++) if (blocked[y]?.[x] !== undefined) blocked[y]![x] = true;
   };
+  const soft = grid(rows, cols, false);
   const place = (f: Furniture, solid = true) => {
     furniture.push(f);
     if (solid) block(f.col, f.row, f.w, f.d);
+    else for (let y = f.row; y < f.row + f.d; y++) for (let x = f.col; x < f.col + f.w; x++) if (soft[y]?.[x] !== undefined) soft[y]![x] = true;
   };
   const seat = (zone: string, col: number, row: number, facing: Facing, rest?: Seat['rest']) => {
     seats.push({ id: `${floor}-${zone}-${seats.length}`, zone, col, row, facing, rest });
   };
-  return { blocked, furniture, seats, block, place, seat, heights: grid(rows, cols, 0) };
+  return { blocked, soft, furniture, seats, block, place, seat, heights: grid(rows, cols, 0) };
 }
 
 /** 1층 오른쪽 칸막이의 회의룸 문 (row 범위, 5·6번 칸) */
@@ -147,6 +151,7 @@ export function buildCafe(): CafeMap {
     cols,
     rows,
     blocked: b.blocked,
+    soft: b.soft,
     heights: b.heights,
     seats: b.seats,
     furniture: b.furniture,
@@ -224,6 +229,7 @@ export function buildLounge(): CafeMap {
     cols,
     rows,
     blocked: b.blocked,
+    soft: b.soft,
     heights: b.heights,
     seats: b.seats,
     furniture: b.furniture,
@@ -294,6 +300,7 @@ export function buildPlaza(): CafeMap {
     cols,
     rows,
     blocked: b.blocked,
+    soft: b.soft,
     heights: b.heights,
     seats: b.seats,
     furniture: b.furniture,
@@ -339,6 +346,7 @@ export function buildMeeting(): CafeMap {
     cols,
     rows,
     blocked: b.blocked,
+    soft: b.soft,
     heights: b.heights,
     seats: b.seats,
     furniture: b.furniture,
