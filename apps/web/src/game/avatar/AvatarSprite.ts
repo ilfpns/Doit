@@ -30,6 +30,13 @@ export class AvatarSprite extends Phaser.GameObjects.Container {
   /** 엎드려 잘 때 책상 위 상체: 책상보다 앞에 그려야 해서 컨테이너 밖에 따로 둔다 */
   private upper: Phaser.GameObjects.Graphics;
   private upperBias = 0;
+  /** 소파·벤치처럼 여러 칸짜리 가구에 앉았을 때: 옆 칸 가구 조각에 몸이 가려지지 않게 가구 맨 앞 칸보다 위에 그린다 */
+  private depthBias = 0;
+  setDepthBias(b: number) {
+    if (b === this.depthBias) return;
+    this.depthBias = b;
+    this.applyZ();
+  }
   private nameText: Phaser.GameObjects.Text;
   private bubble: Phaser.GameObjects.Text;
   private shadow!: Phaser.GameObjects.Container;
@@ -127,7 +134,7 @@ export class AvatarSprite extends Phaser.GameObjects.Container {
   private applyZ() {
     this.y = this.baseY - this.z;
     // 높은 곳(다락)에 있으면 같은 칸의 바닥 조각보다 위에 그려야 한다
-    this.setDepth(depthOf(this.col, this.row) + this.z * 2);
+    this.setDepth(depthOf(this.col, this.row) + this.z * 2 + this.depthBias);
     this.upper.setPosition(this.x, this.y).setDepth(this.depth + this.upperBias);
   }
 

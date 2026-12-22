@@ -906,10 +906,21 @@ export class WorldScene extends Phaser.Scene {
     if (s) this.walkTo({ col: s.col, row: s.row }, s);
   }
 
+  /** 여러 칸짜리 앉는 가구(벤치·소파)에 앉으면, 그 가구 맨 앞 칸보다 살짝 위에 그릴 만큼의 깊이 보정 */
+  private seatDepthBias(col: number, row: number) {
+    const c = Math.floor(col);
+    const r = Math.floor(row);
+    if (!this.map.soft[r]?.[c]) return 0;
+    const f = this.map.furniture.find((f) => c >= f.col && c < f.col + f.w && r >= f.row && r < f.row + f.d);
+    if (!f || f.w * f.d < 2) return 0;
+    return depthOf(f.col + f.w - 0.5, f.row + f.d - 0.5) - depthOf(c + 0.5, r + 0.5) + 2;
+  }
+
   private sitAt(seat: Seat) {
     this.seat = seat;
     this.path = [];
     this.player.setTilePos(seat.col + 0.5, seat.row + 0.5);
+    this.player.setDepthBias(this.seatDepthBias(seat.col, seat.row));
     this.player.setPose('sit', seat.facing);
     this.publish(true);
     // 앉으면 작업 시작 (React 쪽에서 세션 시작/재개)
@@ -935,6 +946,7 @@ export class WorldScene extends Phaser.Scene {
     // 소파·벤치에서 일어나면 가구 밖 바로 옆 칸으로 내려선다 (가구 안에 선 채로 겹쳐 보이지 않게). 앉은 방향을 알아야 해서 자리를 비우기 전에 고른다
     const out = this.stepOffSpot();
     this.seat = null;
+    this.player.setDepthBias(0);
     this.leaveArmedUntil = 0;
     this.leaveHint?.setVisible(false);
     this.player.setPose('stand');
@@ -1210,6 +1222,7 @@ export class WorldScene extends Phaser.Scene {
       const pose = resting ? state.pose : seated ? (state.state === 'studying' ? 'work' : 'sit') : moving ? 'walk' : 'stand';
       const angle = moving ? r.heading : (state.angle ?? FACING_ANGLE[state.facing]);
       sprite.setPose(pose, seated ? state.facing : angle);
+      sprite.setDepthBias(seated ? this.seatDepthBias(state.col, state.row) : 0);
       // 동작은 멈춰 있을 때만. 시작 시각은 보낸 사람 시계라 내 시계로 바꿔서 본다 (박자는 내 화면에서 돌린다)
       const senderNow = Number.isFinite(r.offset) ? now - r.offset : now;
       sprite.setAct(moving ? null : liveAct(state.act, senderNow));
