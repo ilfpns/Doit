@@ -69,6 +69,11 @@ export class WorldScene extends Phaser.Scene {
   private baristaTask = { target: 11.5, busyUntil: 0 };
   /** 사람이 앉은 자리 책상 위 소품 (그 사람이 고른 노트북, 음료). key 가 바뀌면 다시 그린다 */
   private seatItems = new Map<string, { g: Phaser.GameObjects.Graphics; key: string }>();
+  /** 작업 중 클릭으로 자리를 뜰 땐 한 번 더 눌러야 일어난다 (실수로 나가지는 것 방지) */
+  private leaveArmedUntil = 0;
+  private leaveHint!: Phaser.GameObjects.Text;
+  /** 바리스타 커피: 이 시각 전에는 다시 못 받는다 (연타 방지) */
+  private coffeeReadyAt = 0;
 
   constructor() {
     super('World');
@@ -84,6 +89,8 @@ export class WorldScene extends Phaser.Scene {
     this.seatItems = new Map();
     this.hoverSeat = null;
     this.arrival = null;
+    this.leaveArmedUntil = 0;
+    this.coffeeReadyAt = 0;
     this.map = buildFloor(useGameStore.getState().floor);
     // 다른 곳에서 구워 둔 텍스처는 버린다 (GPU 메모리 절약). 지금 곳 것만 남긴다
     evictBakedExcept(this, `floor${this.map.floor}`);
@@ -156,6 +163,12 @@ export class WorldScene extends Phaser.Scene {
       .text(0, 0, '앉기', { fontFamily: 'Galmuri11, sans-serif', fontSize: '11px', color: '#2a160c', backgroundColor: '#ffcf7a', padding: { x: 6, y: 3 }, resolution: 2 })
       .setOrigin(0.5, 1)
       .setDepth(1e6 + 2)
+      .setVisible(false);
+    // 작업 중 클릭으로 일어나려 할 때 뜨는 안내 (한 번 더 눌러야 일어남)
+    this.leaveHint = this.add
+      .text(0, 0, '한 번 더 누르면 일어나요', { fontFamily: 'Galmuri11, sans-serif', fontSize: '11px', color: '#f6ead8', backgroundColor: '#21170f', padding: { x: 6, y: 3 }, resolution: 2 })
+      .setOrigin(0.5, 1)
+      .setDepth(1e6 + 5)
       .setVisible(false);
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onHover(p.worldX, p.worldY));
 
@@ -284,6 +297,7 @@ export class WorldScene extends Phaser.Scene {
     const dt = delta / 1000;
     this.updateZoom(dt);
     this.updateBarista(time, delta);
+    if (this.leaveHint.visible && this.time.now > this.leaveArmedUntil) this.leaveHint.setVisible(false);
     const nowMs = Date.now();
     for (const cat of this.cats) cat.update(nowMs);
     if (spectator) {
@@ -479,6 +493,18 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private onClick(wx: number, wy: number) {
+    // 바리스타·카운터를 누르면 커피 받기 (앞까지 걸어가서 도착하면 내준다)
+    if (this.tryCoffee(wx, wy)) return;
+    // 작업 중엔 클릭으로 자리를 뜰 때 한 번 더 눌러야 일어난다 (실수로 나가지는 것 방지). 키보드 이동은 그대로.
+    if (this.seat && useGameStore.getState().locked) {
+      if (this.time.now > this.leaveArmedUntil) {
+        this.leaveArmedUntil = this.time.now + 2600;
+        this.showLeaveHint();
+        return;
+      }
+      this.leaveArmedUntil = 0;
+      this.leaveHint.setVisible(false);
+    }
     if (useGameStore.getState().locked) this.requestBreak();
     const goal = this.pickTile(wx, wy);
     const portal = this.portalAt(goal);
@@ -506,6 +532,103 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     this.walkTo(goal, null, this.pickPoint(wx, wy));
+  }
+
+  /** 작업 중 '한 번 더 누르면 일어나요' 안내를 캐릭터 위에 띄운다 */
+  private showLeaveHint() {
+    const p = project(this.player.col * UNIT, this.player.row * UNIT, 62);
+    this.leaveHint.setPosition(p.x, p.y).setVisible(true);
+  }
+
+  /** 짧은 말풍선 (잠시 뒤 원래 말풍선으로 되돌림) */
+  private toast(text: string) {
+    this.player.setBubble({ text });
+    this.time.delayedCall(2200, () => this.player?.setBubble(useGameStore.getState().myBubble));
+  }
+
+  /** 카운터 앞(작업 통로) 설 칸: 누른 col 에 가까운 빈 칸 */
+  private counterFront(nearCol: number): Tile | null {
+    const col0 = Math.round(Phaser.Math.Clamp(nearCol, 9, 16));
+    for (const row of [2, 3]) {
+      for (let d = 0; d <= 7; d++) {
+        for (const c of d === 0 ? [col0] : [col0 + d, col0 - d]) {
+          if (c < 9 || c > 16) continue;
+          if (this.map.blocked[row]?.[c] === false && !this.map.seats.some((s) => s.col === c && s.row === row)) return { col: c, row };
+        }
+      }
+    }
+    return null;
+  }
+
+  /** 바리스타나 카운터를 눌렀나 → 커피 받기. 앞까지 걸어가서 도착하면 serveCoffee */
+  private tryCoffee(wx: number, wy: number): boolean {
+    const b = this.barista;
+    if (!b || !this.map.barista) return false;
+    const t = this.pickTile(wx, wy);
+    const onCounter = t.row <= 1 && t.col >= 9 && t.col <= 16;
+    const onBarista = Math.abs(wx - b.x) <= 16 && wy >= b.y - 48 && wy <= b.y + 8;
+    if (!onCounter && !onBarista) return false;
+    const front = this.counterFront(onBarista ? b.col : t.col);
+    if (!front) return true; // 커피 영역은 맞지만 설 곳이 없으면 이동만 막는다
+    this.approach({ col: front.col, row: front.row }, { col: front.col + 0.5, row: front.row + 0.12 }, () => this.serveCoffee());
+    return true;
+  }
+
+  /** 바리스타가 커피를 내준다: 바리스타는 손을 바삐, 잠시 뒤 내 머리 위로 김 나는 커피 + 말풍선 */
+  private serveCoffee() {
+    const b = this.barista;
+    if (!b) return;
+    const now = this.time.now;
+    b.setPose('work', 'pr');
+    this.baristaTask.busyUntil = now + 2500;
+    this.player.setPose('stand', Math.atan2(b.row - this.player.row, b.col - this.player.col));
+    if (now < this.coffeeReadyAt) {
+      this.toast('커피는 금방 또 드릴게요 ☕');
+      return;
+    }
+    this.coffeeReadyAt = now + 6000;
+    this.time.delayedCall(650, () => {
+      if (!this.player || this.exited) return;
+      this.toast('따뜻한 커피 나왔어요 ☕');
+      this.popCoffee();
+    });
+  }
+
+  /** 머리 위로 김이 피어오르는 커피 컵이 잠깐 떠오른다 */
+  private popCoffee() {
+    if (!this.textures.exists('dot')) {
+      const d = this.make.graphics({ x: 0, y: 0 }, false);
+      d.fillStyle(0xffffff, 1).fillCircle(4, 4, 4);
+      d.generateTexture('dot', 8, 8);
+      d.destroy();
+    }
+    const p = project(this.player.col * UNIT, this.player.row * UNIT, 56);
+    const g = this.add.graphics().setDepth(1e6 + 6);
+    const draw = (oy: number) => {
+      g.clear();
+      g.fillStyle(0xf3ead9, 1).fillRoundedRect(p.x - 5, oy - 7, 10, 9, 2); // 컵
+      g.fillStyle(0xffffff, 1).fillRect(p.x - 5, oy - 7, 10, 2); // 윗테
+      g.fillStyle(0x6f4a2f, 1).fillRect(p.x - 4, oy - 6, 8, 1.6); // 커피
+      g.lineStyle(1.4, 0xf3ead9, 1).strokeCircle(p.x + 6, oy - 2, 2.4); // 손잡이
+    };
+    draw(p.y);
+    const steam = this.add
+      .particles(p.x, p.y - 8, 'dot', {
+        lifespan: 850,
+        speedY: { min: -18, max: -10 },
+        speedX: { min: -4, max: 4 },
+        scale: { start: 0.45, end: 1.3 },
+        alpha: { start: 0.32, end: 0 },
+        frequency: 120,
+        tint: 0xfff4e6,
+        blendMode: 'ADD',
+      })
+      .setDepth(1e6 + 6);
+    const st = { y: p.y };
+    this.tweens.add({ targets: st, y: p.y - 14, duration: 1800, ease: 'Sine.easeOut', onUpdate: () => draw(st.y) });
+    this.tweens.add({ targets: steam, y: p.y - 22, duration: 1800, ease: 'Sine.easeOut' });
+    this.time.delayedCall(1500, () => steam.stop());
+    this.tweens.add({ targets: g, alpha: 0, delay: 1900, duration: 450, onComplete: () => { g.destroy(); steam.destroy(); } });
   }
 
   private updateBarista(time: number, delta: number) {
@@ -776,6 +899,8 @@ export class WorldScene extends Phaser.Scene {
   private standUp() {
     if (!this.seat) return;
     this.seat = null;
+    this.leaveArmedUntil = 0;
+    this.leaveHint?.setVisible(false);
     this.player.setPose('stand');
     this.publish(true);
   }
