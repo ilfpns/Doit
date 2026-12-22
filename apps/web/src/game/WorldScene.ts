@@ -543,10 +543,12 @@ export class WorldScene extends Phaser.Scene {
     this.leaveHint.setPosition(p.x, p.y).setVisible(true);
   }
 
-  /** 짧은 말풍선 (잠시 뒤 원래 말풍선으로 되돌림) */
-  private toast(text: string) {
-    this.player.setBubble({ text });
-    this.time.delayedCall(2200, () => this.player?.setBubble(useGameStore.getState().myBubble));
+  /** 바리스타가 잠깐 말한다 (커피 내줄 때) */
+  private baristaSay(text: string) {
+    const b = this.barista;
+    if (!b) return;
+    b.setBubble({ text });
+    this.time.delayedCall(2400, () => this.barista?.setBubble(null));
   }
 
   /** 카운터 앞(작업 통로) 설 칸: 누른 col 에 가까운 빈 칸 */
@@ -586,13 +588,13 @@ export class WorldScene extends Phaser.Scene {
     this.baristaTask.busyUntil = now + 2500;
     this.player.setPose('stand', Math.atan2(b.row - this.player.row, b.col - this.player.col));
     if (now < this.coffeeReadyAt) {
-      this.toast('커피는 금방 또 드릴게요');
+      this.baristaSay('금방 또 내려 드릴게요');
       return;
     }
     this.coffeeReadyAt = now + 6000;
     this.time.delayedCall(650, () => {
       if (!this.player || this.exited) return;
-      this.toast('따뜻한 커피 나왔어요');
+      this.baristaSay('따뜻한 커피 나왔어요');
       this.popCoffee();
     });
   }
