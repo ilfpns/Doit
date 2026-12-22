@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collection, documentId, getDocs, limit, query, where } from 'firebase/firestore';
-import { CAFES, cafeOf, dateKeyKST, isCafeId, normalizeAppearance, type CafeId } from '@doit/shared';
+import { CAFES, appearanceKey, cafeOf, dateKeyKST, isCafeId, normalizeAppearance, type CafeId } from '@doit/shared';
 import { call, errorMessage } from '../../firebase/api';
 import { db } from '../../firebase/client';
 import type { UserDoc } from '../../firebase/types';
@@ -109,7 +109,7 @@ const TONE: Record<Row['tone'], string> = {
 function People() {
   const { uid: myUid, profile, clazz } = useAuthStore();
   // 사람이 걸을 때마다(초당 수십~수백 번) 목록 전체를 다시 그리지 않게, 목록에 보이는 값만 모아 비교한다
-  const listKey = useRoomStore((s) => Object.entries(s.others).map(([u, p]) => `${u}|${p.name}|${p.state}|${p.pose === 'sleep' || p.pose === 'lie' || p.pose === 'lean'}|${p.floor}|${p.offlineAt ?? ''}|${p.classId ?? ''}|${p.appearance.skin}${p.appearance.hair}${p.appearance.hairStyle}${p.appearance.top}${p.appearance.bottom}`).join(';'));
+  const listKey = useRoomStore((s) => Object.entries(s.others).map(([u, p]) => `${u}|${p.name}|${p.state}|${p.pose === 'sleep' || p.pose === 'lie' || p.pose === 'lean'}|${p.floor}|${p.offlineAt ?? ''}|${p.classId ?? ''}|${appearanceKey(p.appearance)}`).join(';'));
   const others = useMemo(() => useRoomStore.getState().others, [listKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const myPose = useGameStore((s) => s.pos.pose);
   const myFloor = useGameStore((s) => s.floor);

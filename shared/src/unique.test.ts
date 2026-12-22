@@ -40,6 +40,29 @@ describe('appearanceKey', () => {
     expect(appearanceKey({ ...a, top: 4 })).not.toBe(appearanceKey(a));
   });
 
+  it('keeps legacy keys identical when new fields are default or missing', () => {
+    expect(appearanceKey({ ...a, topStyle: 'tee', bottomStyle: 'pants', eyes: 'dot', blush: false })).toBe('1-2-bob-3-4-1');
+    expect(appearanceKey({ ...a, topStyle: 'nope' } as never)).toBe('1-2-bob-3-4-1');
+  });
+
+  it('appends new fields only when they differ from the default', () => {
+    expect(appearanceKey({ ...a, topStyle: 'hoodie' })).toBe('1-2-bob-3-4-1-t=hoodie');
+    expect(appearanceKey({ ...a, bottomStyle: 'skirt', blush: true })).toBe('1-2-bob-3-4-1-b=skirt-c=1');
+    expect(appearanceKey({ ...a, topStyle: 'cardigan', bottomStyle: 'wide', eyes: 'lash', blush: true })).toBe('1-2-bob-3-4-1-t=cardigan-b=wide-e=lash-c=1');
+    expect(appearanceKey({ ...a, eyes: 'smile' })).not.toBe(appearanceKey(a));
+  });
+
+  it('ignores the hidden bottom style under a dress', () => {
+    expect(appearanceKey({ ...a, topStyle: 'dress', bottomStyle: 'wide' })).toBe(appearanceKey({ ...a, topStyle: 'dress', bottomStyle: 'skirt' }));
+    expect(appearanceKey({ ...a, topStyle: 'dress', bottomStyle: 'wide' })).toBe('1-2-bob-3-4-1-t=dress');
+  });
+
+  it('new-field keys are safe Firestore document ids', () => {
+    const k = appearanceKey({ ...a, hairStyle: 'twintail', topStyle: 'blazer', bottomStyle: 'longskirt', eyes: 'sparkle', blush: true });
+    expect(k).not.toContain('/');
+    expect(k).not.toMatch(/^__.*__$/);
+  });
+
   it('normalizes invalid values the same way rendering does', () => {
     expect(appearanceKey({ ...a, skin: 99 })).toBe(appearanceKey({ ...a, skin: 0 }));
   });
