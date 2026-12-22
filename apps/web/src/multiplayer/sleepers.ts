@@ -55,8 +55,10 @@ export function useClassMembers() {
 }
 
 /** 접속해 있지 않은 우리 반 친구들을 2층 빈자리에 자는 모습으로 (접속자처럼 쓸 수 있게) */
+let loungeCache: ReturnType<typeof buildLounge> | null = null;
+
 export function sleepersFor(members: Record<string, Member>, others: Record<string, PresenceState>, myUid: string | null): Record<string, PresenceState> {
-  const lounge = buildLounge();
+  const lounge = (loungeCache ??= buildLounge()); // 자리 목록만 쓰니 한 번만 만든다 (presence 갱신마다 불린다)
   // 지금 2층에 실제로 있는 사람이 쓰는 칸은 비워 둔다
   const taken = new Set(
     Object.values(others)

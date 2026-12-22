@@ -8,6 +8,7 @@ import { useAutoPresence } from './hooks/useAutoPresence';
 import { useChat } from './hooks/useChat';
 import { useClassMembers } from './multiplayer/sleepers';
 import { useClassMove } from './hooks/useClassMove';
+import { UpdateBanner } from './ui/hud/UpdateBanner';
 import { useVersionCheck } from './hooks/useVersionCheck';
 import { EMOTES, type PresenceState } from './multiplayer/presence';
 import { useAuthStore } from './stores/auth';
@@ -52,6 +53,7 @@ export function App() {
     <>
       <Screen />
       <ScreenFade screen={screen} />
+      <UpdateBanner />
     </>
   );
 }

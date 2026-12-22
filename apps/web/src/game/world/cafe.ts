@@ -270,12 +270,13 @@ export function buildPlaza(): CafeMap {
   // 트리를 둘러싼 벤치: 앉아서 트리를 바라본다 (작업은 안 됨)
   b.place({ kind: 'bench', col: 10, row: 5, w: 3, d: 1, facing: 'pr' }, false);
   for (const c of [10, 11, 12]) b.seat('pbench', c, 5, 'pr');
-  b.place({ kind: 'bench', col: 10, row: 13, w: 3, d: 1, facing: 'nr' }, false);
-  for (const c of [10, 11, 12]) b.seat('pbench', c, 13, 'nr');
+  // 아래·오른쪽 벤치도 화면 쪽(거리)을 보고 앉는다. 트리 쪽을 보면 등받이가 몸을 가려 머리만 보인다
+  b.place({ kind: 'bench', col: 10, row: 13, w: 3, d: 1, facing: 'pr' }, false);
+  for (const c of [10, 11, 12]) b.seat('pbench', c, 13, 'pr');
   b.place({ kind: 'bench', col: 7, row: 8, w: 1, d: 3, facing: 'pc' }, false);
   for (const r of [8, 9, 10]) b.seat('pbench', 7, r, 'pc');
-  b.place({ kind: 'bench', col: 15, row: 8, w: 1, d: 3, facing: 'nc' }, false);
-  for (const r of [8, 9, 10]) b.seat('pbench', 15, r, 'nc');
+  b.place({ kind: 'bench', col: 15, row: 8, w: 1, d: 3, facing: 'pc' }, false);
+  for (const r of [8, 9, 10]) b.seat('pbench', 15, r, 'pc');
   // 가로등
   for (const [c, r] of [
     [6, 4],

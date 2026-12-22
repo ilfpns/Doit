@@ -19,8 +19,10 @@ export function AvatarCanvas({
   crop?: 'full' | 'head' | 'face';
   equipped?: Equipped;
 }) {
+  // 객체가 새로 만들어져도 내용이 같으면 다시 그리지 않는다 (복셀 그리기는 무겁다)
   const key = JSON.stringify(equipped ?? {});
-  const polys = useMemo(() => avatarPolys(appearance, facing, pose, 0, equippedItems(equipped)), [appearance, facing, pose, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const look = JSON.stringify(appearance);
+  const polys = useMemo(() => avatarPolys(appearance, facing, pose, 0, equippedItems(equipped)), [look, facing, pose, key]); // eslint-disable-line react-hooks/exhaustive-deps
   // face: 머리 꼭대기보다 얼굴이 보이게 조금 아래를 자른다 (인원 목록 프로필)
   const view = crop === 'head' ? { x0: -13, x1: 13, y0: -66, y1: -38 } : crop === 'face' ? { x0: -12, x1: 12, y0: -60, y1: -36 } : { x0: -26, x1: 26, y0: -72, y1: 6 };
   return <PolyCanvas polys={polys} size={size} view={view} pad={0} />;

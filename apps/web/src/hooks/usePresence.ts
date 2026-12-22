@@ -62,7 +62,12 @@ export function usePresence(emote: PresenceState['emote']) {
       if (!key || key === uid) return;
       useRoomStore.setState((s) => {
         const others = { ...s.others };
-        if (val) others[key] = { ...val, appearance: normalizeAppearance(val.appearance) };
+        if (val) {
+          // 위치만 바뀐 갱신이 대부분이다. 외형이 그대로면 예전 객체를 다시 써서, 외형을 그리는 곳(얼굴 아이콘 등)이 매번 다시 그리지 않게 한다
+          const prev = s.others[key];
+          const look = normalizeAppearance(val.appearance);
+          others[key] = { ...val, appearance: prev && JSON.stringify(prev.appearance) === JSON.stringify(look) ? prev.appearance : look };
+        }
         else delete others[key];
         return { others };
       });
