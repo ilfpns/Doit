@@ -7,6 +7,7 @@ import { useMyBubble, usePauseOnLeave, usePresence } from './hooks/usePresence';
 import { useAutoPresence } from './hooks/useAutoPresence';
 import { useChat } from './hooks/useChat';
 import { useClassMembers } from './multiplayer/sleepers';
+import { useClassMove } from './hooks/useClassMove';
 import { useVersionCheck } from './hooks/useVersionCheck';
 import { EMOTES, type PresenceState } from './multiplayer/presence';
 import { useAuthStore } from './stores/auth';
@@ -98,6 +99,7 @@ function MainScreen() {
   usePauseOnLeave();
   useChat();
   useClassMembers();
+  useClassMove();
   const sendEmote = (e: string) => setEmote({ e, at: Date.now() });
 
   // 2층(쉬는 곳)이나 광장(밖)에 있는 동안은 어떤 경로로 왔든 작업 시간이 오르지 않게 멈춘다

@@ -132,7 +132,8 @@ export function usePresence(emote: PresenceState['emote']) {
       sentAt = Date.now();
       if (!sent) {
         sent = now;
-        set(me, s).catch(() => {});
+        // RTDB 는 undefined 값을 받으면 예외를 던진다 (반이 없으면 classId 가 비어 있다). 빈 값은 빼고 보낸다
+        set(me, Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined))).catch(() => {});
         return;
       }
       // 바뀐 필드만 (위치만 바뀌면 몇십 바이트). 시각(t)은 다른 게 바뀌었을 때만 같이 보낸다
