@@ -743,8 +743,13 @@ export function partsToPolys(parts: Part[], facing: Facing | number): Poly[] {
     const cy = (c[0]![1] + c[2]![1]) / 2;
     return { c, cx, cy, z: p.z, h: p.h, color: p.color, d: p.d ?? 0, nt: p.nt };
   });
-  // 화가 순서: 뒤(x+y 작은 것) → 앞, 같은 위치면 아래 → 위
-  boxes.sort((A, B) => A.cx + A.cy + A.d - (B.cx + B.cy + B.d) || A.z - B.z);
+  // 화가 순서: 뒤(x+y 작은 것) → 앞, 같은 위치면 아래 → 위.
+  // 거의 같은 위치(머리·머리카락처럼 겹친 칸)는 부동소수 오차로 앞뒤가 뒤집히지 않게 z 로 가른다
+  // (춤 등으로 상체가 흔들리면 x+y 에 미세 오차가 생겨, 이게 없으면 머리카락이 머리 뒤로 가 '머리가 벗겨진다')
+  boxes.sort((A, B) => {
+    const d = A.cx + A.cy + A.d - (B.cx + B.cy + B.d);
+    return Math.abs(d) > 1e-6 ? d : A.z - B.z;
+  });
   const out: Poly[] = [];
   for (const b of boxes) {
     const z0 = b.z;
