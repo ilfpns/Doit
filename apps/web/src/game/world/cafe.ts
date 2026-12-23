@@ -43,6 +43,8 @@ export interface CafeMap extends WorldMap {
   kind: 'cafe' | 'lounge' | 'plaza' | 'meeting';
   /** 앉을 수 있는 가구(소파·벤치·데이베드) 칸: 지나다닐 수는 없고 앉으러 들어갈 때만 들어간다 */
   soft: boolean[][];
+  /** 반별 색 테마 (지금은 4반 'navy'). 없으면 기본 카페 색 */
+  theme?: 'navy';
   portals: Portal[];
   furniture: Furniture[];
   rugs: { col: number; row: number; w: number; d: number; color: number; border: number }[];
@@ -97,8 +99,9 @@ function builder(floor: Floor, cols: number, rows: number) {
 /** 1층 오른쪽 칸막이의 회의룸 문 (row 범위, 5·6번 칸) */
 export const MEETING_DOOR: [number, number] = [5.05, 6.95];
 
-/** 1층 카페 (18 × 14) */
-export function buildCafe(): CafeMap {
+/** 1층 카페 (18 × 14). cafeId 가 4반이면 남색 테마 (구조는 그대로, 색만 다르게) */
+export function buildCafe(cafeId?: string): CafeMap {
+  const navy = cafeId === 'cafe-2-4';
   const cols = 18;
   const rows = 14;
   const b = builder(1, cols, rows);
@@ -148,6 +151,7 @@ export function buildCafe(): CafeMap {
   return {
     floor: 1,
     kind: 'cafe',
+    theme: navy ? 'navy' : undefined,
     cols,
     rows,
     blocked: b.blocked,
@@ -155,10 +159,15 @@ export function buildCafe(): CafeMap {
     heights: b.heights,
     seats: b.seats,
     furniture: b.furniture,
-    rugs: [
-      { col: 5, row: 4, w: 8, d: 6, color: 0xd6b08a, border: 0xa8744a },
-      { col: 12, row: 9, w: 5, d: 4, color: 0xc9b49a, border: 0x8f7458 },
-    ],
+    rugs: navy
+      ? [
+          { col: 5, row: 4, w: 8, d: 6, color: 0x5d6e8c, border: 0x3b4660 },
+          { col: 12, row: 9, w: 5, d: 4, color: 0x6a788f, border: 0x454e63 },
+        ]
+      : [
+          { col: 5, row: 4, w: 8, d: 6, color: 0xd6b08a, border: 0xa8744a },
+          { col: 12, row: 9, w: 5, d: 4, color: 0xc9b49a, border: 0x8f7458 },
+        ],
     deskLamps: [
       { col: 7, row: 6 },
       { col: 10, row: 7 },
@@ -363,6 +372,9 @@ export function buildMeeting(): CafeMap {
   };
 }
 
-export function buildFloor(floor: Floor): CafeMap {
-  return floor === 0 ? buildPlaza() : floor === 2 ? buildLounge() : floor === 3 ? buildMeeting() : buildCafe();
+/** 구워 둔 그림(바닥·벽) 이름: 층마다, 반 테마가 있으면 테마마다 따로 (4반 남색이 다른 반 카페에 남지 않게) */
+export const sceneKey = (map: CafeMap) => `${map.floor}${map.theme ? '-' + map.theme : ''}`;
+
+export function buildFloor(floor: Floor, cafeId?: string): CafeMap {
+  return floor === 0 ? buildPlaza() : floor === 2 ? buildLounge() : floor === 3 ? buildMeeting() : buildCafe(cafeId);
 }

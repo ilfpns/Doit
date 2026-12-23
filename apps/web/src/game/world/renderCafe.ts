@@ -2,7 +2,7 @@ import { renderPlaza } from './renderPlaza';
 import Phaser from 'phaser';
 import { UNIT, depthOf, fillPolys, project, shade, boxPolys, softShadow, type BoxFaces, type Poly, type Pt } from '../iso';
 import { bakeStatic, markStatic, trackBounds } from '../bake';
-import type { CafeMap, Furniture } from './cafe';
+import { sceneKey, type CafeMap, type Furniture } from './cafe';
 import { createRainWindows } from './rainWindow';
 import { GlowLayer } from './glow';
 import { createNeonSign } from './neonSign';
@@ -53,9 +53,14 @@ const M = {
   glass: 0xbfe0ea,
 };
 
+/** 4반 카페: 차분한 남색 테마 (창가 벽은 흐린 블루, 카운터 벽은 짙은 네이비, 서늘한 마루) */
+const N = { floor: 0x8a7462, wallL: 0x93a7c2, wallR: 0x34466e };
+
 /** 방마다 마루·벽 색 */
 function palette(map: CafeMap) {
-  return map.kind === 'meeting' ? { floor: M.floor, wallL: M.wallL, wallR: M.wallR } : { floor: C.floor, wallL: C.wallL, wallR: C.wallR };
+  if (map.kind === 'meeting') return { floor: M.floor, wallL: M.wallL, wallR: M.wallR };
+  if (map.theme === 'navy') return { floor: N.floor, wallL: N.wallL, wallR: N.wallR };
+  return { floor: C.floor, wallL: C.wallL, wallR: C.wallR };
 }
 
 const P = (x: number, y: number, z = 0): Pt => [x - y, (x + y) / 2 - z];
@@ -133,7 +138,7 @@ function renderShell(scene: Phaser.Scene, map: CafeMap, glow: GlowLayer) {
   // 마루는 Canvas 2D 로 평면에 그린 뒤 아이소 바닥면으로 한 번에 투영한다 (수천 개 다각형 대신 이미지 한 장)
   const RES = 1.5;
   const OUT = 1.5;
-  const floorKey = `floor-${map.floor}`;
+  const floorKey = `floor-${sceneKey(map)}`;
   const floorCached = scene.textures.exists(floorKey); // 층마다 한 번만 그린다
   const cw = Math.ceil(FW * RES);
   const ch = Math.ceil(FD * RES);
@@ -1503,7 +1508,7 @@ export function renderCafe(scene: Phaser.Scene, map: CafeMap) {
   if (map.stairsGate.cols[0] >= 0) renderStairs(scene, map);
   // 정적인 것들은 전부 텍스처로 구워서 매 프레임 비용을 없앤다
   lap('가구·소품');
-  bakeStatic(scene, `floor${map.floor}`);
+  bakeStatic(scene, `floor${sceneKey(map)}`);
   lap('굽기');
   if (import.meta.env.DEV) (window as unknown as { __doitPerf?: object }).__doitPerf = { ...perf };
   return glow;

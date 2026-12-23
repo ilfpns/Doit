@@ -7,7 +7,7 @@ import { sleepersFor, useMembersStore } from '../multiplayer/sleepers';
 import { evictBakedExcept } from './bake';
 import { setupInteractions } from './Interactions';
 import { findPath } from './path';
-import { buildFloor, isWorkFloor, type CafeMap, type Floor, type Portal } from './world/cafe';
+import { buildFloor, isWorkFloor, sceneKey, type CafeMap, type Floor, type Portal } from './world/cafe';
 import { useAuthStore } from '../stores/auth';
 import { cafeBounds, chairRegistry, renderCafe, seatItemPolys } from './world/renderCafe';
 import { FACING_DELTA, STEP_HEIGHT, type Seat } from './world/types';
@@ -91,10 +91,11 @@ export class WorldScene extends Phaser.Scene {
     this.arrival = null;
     this.leaveArmedUntil = 0;
     this.coffeeReadyAt = 0;
-    this.map = buildFloor(useGameStore.getState().floor);
+    // 카페는 반마다 색이 다를 수 있다 (4반 남색). 어드민이 다른 반을 둘러보는 중이면 그 반 색
+    this.map = buildFloor(useGameStore.getState().floor, useGameStore.getState().visitCafe ?? this.myCafe() ?? undefined);
     // 다른 곳에서 구워 둔 텍스처는 버린다 (GPU 메모리 절약). 지금 곳 것만 남긴다
-    evictBakedExcept(this, `floor${this.map.floor}`);
-    for (const f of [0, 1, 2, 3]) if (f !== this.map.floor && this.textures.exists(`floor-${f}`)) this.textures.remove(`floor-${f}`);
+    evictBakedExcept(this, `floor${sceneKey(this.map)}`);
+    for (const key of this.textures.getTextureKeys()) if (key.startsWith('floor-') && key !== `floor-${sceneKey(this.map)}`) this.textures.remove(key);
     renderCafe(this, this.map);
 
     // 카운터 뒤 바리스타 (1층만)
