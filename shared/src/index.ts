@@ -11,3 +11,6 @@ export * from './cafes';
 export * from './music';
 export * from './cafeMenu';
 export * from './nameTag';
+export * from './fund';
+export * from './fireworks';
+export * from './catgoods';

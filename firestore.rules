@@ -33,5 +33,15 @@ service cloud.firestore {
       allow read: if true;
       allow write: if false;
     }
+    // 반 공동 기금: 광장 간판(금색 현판)이 다른 반 것도 보여야 해서 누구나 읽기. 쓰기는 donateFund 만
+    match /classFunds/{classId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    // 고양이 용품·팬 점수: 쓰기는 payChuru·buyCatGoods 만
+    match /catGoods/{id} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
   }
 }

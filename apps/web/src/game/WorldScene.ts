@@ -7,6 +7,8 @@ import { sleepersFor, useMembersStore } from '../multiplayer/sleepers';
 import { evictBakedExcept } from './bake';
 import { setupInteractions } from './Interactions';
 import { Turntable } from './Turntable';
+import { setupPlazaFireworks } from './PlazaFireworks';
+import { CAT_TOWER, setupClassDecor } from './world/classDecor';
 import { findPath } from './path';
 import { buildFloor, isWorkFloor, sceneKey, type CafeMap, type Floor, type Portal } from './world/cafe';
 import { useAuthStore } from '../stores/auth';
@@ -105,7 +107,20 @@ export class WorldScene extends Phaser.Scene {
     // 카운터 뒤 바리스타 (1층만)
     this.barista = null;
     // 이 층의 고양이
-    this.cats = CATS.filter((c) => c.floor === this.map.floor).map((c) => new CatSprite(this, c, this.map, () => this.sleepingPeople()));
+    // 반 공동 기금으로 열린 장식 (1층 카페: 지금 보는 반 / 광장: 금색 간판). 구운 텍스처와 따로 그려서 반끼리 섞이지 않는다
+    const decor = setupClassDecor(this, this.map, () => useGameStore.getState().visitCafe ?? this.myCafe());
+    this.unsub.push(useGameStore.subscribe((s, prev) => s.visitCafe !== prev.visitCafe && decor.refresh()));
+    setupPlazaFireworks(this, this.map);
+    const catEnv = {
+      // 1등 팬 위치: 나 또는 이 층의 친구
+      whereIs: (uid: string) => {
+        if (uid === useAuthStore.getState().uid) return this.player?.active ? { col: this.player.col, row: this.player.row } : null;
+        const r = this.remotes.get(uid);
+        return r && !r.state.offlineAt ? { col: r.state.col, row: r.state.row } : null;
+      },
+      tower: () => (this.map.floor === 1 && decor.has('catTower') ? CAT_TOWER : null),
+    };
+    this.cats = CATS.filter((c) => c.floor === this.map.floor).map((c) => new CatSprite(this, c, this.map, () => this.sleepingPeople(), catEnv));
     // 고양이 쓰다듬기·츄르, 어항 밥 주기: 앞까지 걸어가서 메뉴 (approach), 방 전체 잠금·반응 공유
     this.turntable = Turntable.create(this, this.map);
     this.clickHook = setupInteractions(this, this.map, this.cats, {

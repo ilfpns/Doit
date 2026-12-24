@@ -9,6 +9,9 @@ export { pruneChat } from './chat';
 export { billingGuard } from './billing';
 export { requestSong, nextSong, skipSong } from './music';
 export { orderMenu, buyDeco, buyTag, setTag } from './spend';
+export { donateFund } from './fund';
+export { launchFirework } from './fireworks';
+export { payChuru, buyCatGoods } from './cats';
 export {
   startSession,
   heartbeat,

@@ -31,6 +31,8 @@ import { SidePanel } from './ui/hud/SidePanel';
 import { CafeBuffChip, PlayerPlate } from './ui/hud/PlayerPlate';
 import { CafeMenu } from './ui/hud/CafeMenu';
 import { MusicBar, MusicRequestPanel, useOpenMusicEvent } from './ui/hud/MusicBar';
+import { FireworkPicker, FundButton, SpendHost } from './ui/hud/SpendWindows';
+import { useCatGoods, useClassFunds } from './hooks/useSpend';
 import { Button } from './ui/kit';
 import { LoginScreen } from './ui/screens/LoginScreen';
 import { OnboardingScreen } from './ui/screens/OnboardingScreen';
@@ -129,6 +131,8 @@ function MainScreen() {
   useMusic();
   useClassMembers();
   useClassMove();
+  useClassFunds();
+  useCatGoods();
   const sendEmote = (e: string) => setEmote({ e, at: Date.now() });
 
   // 2층(쉬는 곳)이나 광장(밖)에 있는 동안은 어떤 경로로 왔든 작업 시간이 오르지 않게 멈춘다
@@ -245,6 +249,8 @@ function MainScreen() {
               <>
                 <ActPicker />
                 <WorldPicker />
+                <FundButton />
+                <FireworkPicker />
               </>
             }
           />
@@ -263,6 +269,7 @@ function MainScreen() {
         {shopOpen && <ShopWindow onClose={() => setShopOpen(false)} />}
         {statsOpen && <StatsWindow onClose={() => setStatsOpen(false)} />}
         {musicOpen && <MusicRequestPanel onClose={() => setMusicOpen(false)} />}
+        <SpendHost />
         <TravelOverlay />
       </div>
     </div>

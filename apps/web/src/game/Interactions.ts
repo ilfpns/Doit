@@ -7,7 +7,9 @@ import { UNIT } from './iso';
 import type { CafeMap } from './world/cafe';
 import { STEP_HEIGHT } from './world/types';
 import { currentRoomId } from '../hooks/usePresence';
-import { claimInteract, isFree, serverNow, toLocal, watchInteracts, type InteractKind, type InteractLock } from '../multiplayer/interact';
+import { claimInteract, isFree, releaseInteract, serverNow, toLocal, watchInteracts, type InteractKind, type InteractLock } from '../multiplayer/interact';
+import { CHURU_COST, CHURU_PAY_MS } from '@doit/shared';
+import { call, errorMessage } from '../firebase/api';
 import { useAuthStore } from '../stores/auth';
 import { gameEvents, useGameStore } from '../stores/game';
 
@@ -67,6 +69,15 @@ export function setupInteractions(scene: Phaser.Scene, map: CafeMap, cats: CatSp
     played.add(key);
     if (played.size > 200) played.delete(played.values().next().value!);
     if (lock.busy <= serverNow()) return; // 이미 끝난 반응 (방에 늦게 들어옴)
+    // 츄르는 돈을 받은 뒤(paidAt)부터 다 같이 먹는 모습
+    if (lock.kind === 'treat') {
+      if (!lock.paidAt) {
+        played.delete(key);
+        return;
+      }
+      cats.find((c) => c.def.id === id)?.react('treat', { col: lock.col, row: lock.row }, toLocal(lock.paidAt));
+      return;
+    }
     if (lock.kind === 'feed') {
       if (id === TANK_ID) tank?.feed(lock.x);
       return;
@@ -204,7 +215,8 @@ export function setupInteractions(scene: Phaser.Scene, map: CafeMap, cats: CatSp
     if (t.kind === 'cat') {
       menu.open(t.cat.x, t.cat.y - 22, t.cat.def.name, [
         item(t, '쓰다듬기', 'pet', CAT_REACT_MS.pet, CAT_COOLDOWN_MS.pet),
-        item(t, '츄르 주기', 'treat', CAT_REACT_MS.treat, CAT_COOLDOWN_MS.treat),
+        item(t, `츄르 주기 (${CHURU_COST}코인)`, 'treat', CHURU_PAY_MS, CHURU_PAY_MS),
+        { label: '용품 사기', onSelect: () => gameEvents.emit('openCatGoods', { catId: t.id, name: t.cat.def.name, room: roomId }) },
       ]);
     } else menu.open(t.wx, t.wy, '어항', [item(t, '밥 주기', 'feed', FEED_BUSY_MS, FEED_COOLDOWN_MS)]);
   };
@@ -222,8 +234,21 @@ export function setupInteractions(scene: Phaser.Scene, map: CafeMap, cats: CatSp
       return;
     }
     const name = useGameStore.getState().name || '친구';
+    // 츄르: 코인이 모자라면 잠금도 잡지 않는다
+    if (kind === 'treat' && (useAuthStore.getState().profile?.coins ?? 0) < CHURU_COST) {
+      say(t, `코인이 부족해요 (${CHURU_COST}코인 필요)`);
+      return;
+    }
     claimInteract(roomId, t.id, { uid, name }, kind, busyMs, coolMs, { col: me.col, row: me.row, x }).then((lock) => {
       if (!alive) return;
+      if (lock && kind === 'treat') {
+        // 잠금 → 결제 → (서버가 paidAt 을 적으면) 반응. 결제가 안 되면 잠금을 바로 놓는다
+        call('payChuru', { room: roomId, catId: t.id, at: lock.at }).catch((e) => {
+          releaseInteract(roomId, t.id, uid, lock.at);
+          if (alive) say(t, errorMessage(e));
+        });
+        return;
+      }
       if (lock) play(t.id, lock);
       else {
         const other = locks.get(t.id);
