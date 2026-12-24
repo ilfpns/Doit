@@ -14,7 +14,7 @@
     "emulators": "npm run build -w functions && scripts/with-java.sh firebase emulators:start --project demo-doit --import=.emulator-data --export-on-exit",
     "test": "npm run test -w shared",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test:smoke": "npm run build -w functions && scripts/with-java.sh firebase emulators:exec --project demo-doit --only auth,firestore,functions \"node scripts/smoke.mjs\"",
+    "test:smoke": "npm run build -w functions && scripts/with-java.sh firebase emulators:exec --project demo-doit --only auth,firestore,database,functions \"node scripts/smoke.mjs\"",
     "start": "concurrently -k -n emu,web -c yellow,magenta \"npm:emulators\" \"npm:dev\"",
     "bots": "esbuild scripts/bots.ts --bundle --platform=node --format=esm --outfile=.bots.mjs --packages=external --alias:@doit/shared=./shared/src/index.ts --log-level=warning && node .bots.mjs",
     "deploy": "npm run build && node -e \"process.exit(process.env.FIREBASE_PROJECT_ID?0:1)\" && firebase deploy --project $FIREBASE_PROJECT_ID --only hosting,functions,firestore,database --force",

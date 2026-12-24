@@ -6,6 +6,7 @@ import { CATS, CatSprite } from './CatSprite';
 import { sleepersFor, useMembersStore } from '../multiplayer/sleepers';
 import { evictBakedExcept } from './bake';
 import { setupInteractions } from './Interactions';
+import { Turntable } from './Turntable';
 import { findPath } from './path';
 import { buildFloor, isWorkFloor, sceneKey, type CafeMap, type Floor, type Portal } from './world/cafe';
 import { useAuthStore } from '../stores/auth';
@@ -59,6 +60,8 @@ export class WorldScene extends Phaser.Scene {
   private arrival: { goal: Tile; cb: () => void } | null = null;
   /** 씬 클릭을 먼저 받아 보는 곳 (고양이·어항·메뉴). true 면 걷지 않는다 */
   private clickHook: ((p: Phaser.Input.Pointer) => boolean) | null = null;
+  /** LP 턴테이블 (1층 카페·광장). 누르면 음악 신청 창 */
+  private turntable: Turntable | null = null;
   private unsub: (() => void)[] = [];
   /** 다른 친구들 캐릭터 */
   private remotes = new Map<string, Remote>();
@@ -103,6 +106,7 @@ export class WorldScene extends Phaser.Scene {
     // 이 층의 고양이
     this.cats = CATS.filter((c) => c.floor === this.map.floor).map((c) => new CatSprite(this, c, this.map, () => this.sleepingPeople()));
     // 고양이 쓰다듬기·츄르, 어항 밥 주기: 앞까지 걸어가서 메뉴 (approach), 방 전체 잠금·반응 공유
+    this.turntable = Turntable.create(this, this.map);
     this.clickHook = setupInteractions(this, this.map, this.cats, {
       player: () => this.player,
       seated: () => !!this.seat,
@@ -111,7 +115,7 @@ export class WorldScene extends Phaser.Scene {
       approaching: () => !!this.arrival && this.finalGoal?.goal === this.arrival.goal,
       cancelApproach: () => this.cancelApproach(),
       face: (t) => this.player.setPose('stand', Math.atan2(t.row - this.player.row, t.col - this.player.col)),
-    });
+    }, this.turntable);
     if (this.map.barista) {
       this.barista = new AvatarSprite(this, normalizeAppearance({ skin: 1, hair: 0, hairStyle: 'bob', top: 3, bottom: 1, shoes: 1 }), '바리스타');
       this.barista.setTilePos(this.map.barista.col, this.map.barista.row);
@@ -774,6 +778,16 @@ export class WorldScene extends Phaser.Scene {
   private onHover(wx: number, wy: number) {
     if (useGameStore.getState().spectator) return;
     const tile = this.pickTile(wx, wy);
+    // 턴테이블 위: 음악 (문과 같은 이름표를 쓴다)
+    if (this.turntable?.contains(wx, wy)) {
+      if (this.hoverSeat) chairRegistry.get(this.hoverSeat.id)?.(false);
+      this.hoverSeat = null;
+      this.hoverMarker.clear();
+      this.hoverLabel.setText('음악').setPosition(this.turntable.top.x, this.turntable.top.y).setVisible(true);
+      this.input.setDefaultCursor('pointer');
+      this.hoverDoor = true;
+      return;
+    }
     // 문 위: 어디로 가는 문인지
     const portal = this.portalAt(tile);
     if (portal) {

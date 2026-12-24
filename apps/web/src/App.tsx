@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { isCafeId, normalizeAppearance, normalizeDesk } from '@doit/shared';
 import { PhaserGame } from './game/PhaserGame';
 import { isWorkFloor } from './game/world/cafe';
@@ -6,6 +6,7 @@ import { useAuthBootstrap } from './hooks/useAuthBootstrap';
 import { useMyBubble, usePauseOnLeave, usePresence } from './hooks/usePresence';
 import { useAutoPresence } from './hooks/useAutoPresence';
 import { useChat } from './hooks/useChat';
+import { useMusic } from './hooks/useMusic';
 import { useClassMembers } from './multiplayer/sleepers';
 import { useClassMove } from './hooks/useClassMove';
 import { UpdateBanner } from './ui/hud/UpdateBanner';
@@ -28,6 +29,7 @@ import { ActPicker } from './ui/hud/ActPicker';
 import { TravelOverlay, WorldPicker } from './ui/hud/WorldPicker';
 import { SidePanel } from './ui/hud/SidePanel';
 import { PlayerPlate } from './ui/hud/PlayerPlate';
+import { MusicBar, MusicRequestPanel, useOpenMusicEvent } from './ui/hud/MusicBar';
 import { Button } from './ui/kit';
 import { LoginScreen } from './ui/screens/LoginScreen';
 import { OnboardingScreen } from './ui/screens/OnboardingScreen';
@@ -94,12 +96,15 @@ function MainScreen() {
   const [charOpen, setCharOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [musicOpen, setMusicOpen] = useState(false);
+  useOpenMusicEvent(useCallback(() => setMusicOpen(true), []));
   const [emote, setEmote] = useState<PresenceState['emote']>(null);
   usePresence(emote);
   useMyBubble(emote);
   useAutoPresence();
   usePauseOnLeave();
   useChat();
+  useMusic();
   useClassMembers();
   useClassMove();
   const sendEmote = (e: string) => setEmote({ e, at: Date.now() });
@@ -187,6 +192,7 @@ function MainScreen() {
       if (e.key === 'Escape') {
         setCharOpen(false);
         setShopOpen(false);
+        setMusicOpen(false);
       }
       const n = Number(e.key);
       if (n >= 1 && n <= EMOTES.length) sendEmote(EMOTES[n - 1]!);
@@ -221,11 +227,16 @@ function MainScreen() {
         <div className="absolute inset-x-0 bottom-3 flex justify-center px-3 sm:bottom-4">
           <TimerDock onOpen={() => setStatsOpen(true)} />
         </div>
+        {/* 음악: 좁은 화면에선 채팅 입력줄 위, 넓으면 타이머 옆 오른쪽 아래 */}
+        <div className="absolute right-3 bottom-[176px] sm:right-4 md:bottom-[132px] min-[1250px]:bottom-4">
+          <MusicBar onOpen={() => setMusicOpen(true)} />
+        </div>
         <Banners />
         <FocusCheckModal />
         {charOpen && <CharacterWindow onClose={() => setCharOpen(false)} />}
         {shopOpen && <ShopWindow onClose={() => setShopOpen(false)} />}
         {statsOpen && <StatsWindow onClose={() => setStatsOpen(false)} />}
+        {musicOpen && <MusicRequestPanel onClose={() => setMusicOpen(false)} />}
         <TravelOverlay />
       </div>
     </div>

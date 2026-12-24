@@ -7,6 +7,7 @@ export { deleteUserAccount, setUserClass } from './classes';
 export { buyItem, equipItem } from './shop';
 export { pruneChat } from './chat';
 export { billingGuard } from './billing';
+export { requestSong, nextSong, skipSong } from './music';
 export {
   startSession,
   heartbeat,

@@ -9,6 +9,7 @@ import { createNeonSign } from './neonSign';
 import { FACING_DELTA } from './types';
 import { DESK_LAYOUT, drinkPolys, laptopPolys, shiftLayout } from './deskItems';
 import { DEFAULT_DESK, type Desk } from '@doit/shared';
+import { turntablePolys } from '../Turntable';
 import type { Facing, Seat } from './types';
 
 const U = UNIT;
@@ -364,6 +365,7 @@ const SHADOW: Record<Furniture['kind'], [number, number]> = {
   meetingTable: [0.24, 0],
   sideboard: [0.26, 0],
   tallPlant: [0.26, 7],
+  turntable: [0.26, 3],
 };
 
 function renderFurniture(scene: Phaser.Scene, f: Furniture, glow: GlowLayer, z = 0) {
@@ -757,6 +759,9 @@ function renderFurniture(scene: Phaser.Scene, f: Furniture, glow: GlowLayer, z =
       add(scene, p, depthOf(f.col + 0.5, f.row + 0.5));
       break;
     }
+    case 'turntable':
+      add(scene, turntablePolys(f), depthOf(f.col + 0.5, f.row + 0.5));
+      break;
     case 'floorLamp': {
       const p: Poly[] = [];
       const cx = f.col * U + U / 2;

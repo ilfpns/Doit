@@ -4,6 +4,7 @@ import { bakeStatic, markStatic } from '../bake';
 import { GlowLayer } from './glow';
 import { PLAZA_CAFES, type CafeMap, type Furniture } from './cafe';
 import { useAuthStore } from '../../stores/auth';
+import { turntablePolys } from '../Turntable';
 
 /**
  * 광장: 반 카페 넷(건물)이 뒤를 둘러싸고, 가운데 크리스마스 트리, 벤치, 가로등, 눈 쌓인 돌바닥, 내리는 눈.
@@ -848,6 +849,9 @@ function renderPiece(scene: Phaser.Scene, f: Furniture, glow: GlowLayer) {
       add(scene, p, depthOf(f.col + 0.5, f.row + 0.5));
       return;
     }
+    case 'turntable':
+      add(scene, turntablePolys(f, true), depthOf(f.col + 0.5, f.row + 0.5));
+      return;
     case 'plant': {
       const cx = x + U / 2;
       const cy = y + U / 2;

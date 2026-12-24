@@ -22,6 +22,10 @@
             ".validate": "newData.hasChildren(['uid','name','text','at']) && newData.child('name').isString() && newData.child('name').val().length <= 12 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 80 && newData.child('at').val() === now"
           }
         },
+        "music": {
+          ".read": "auth != null",
+          ".write": false
+        },
         "interact": {
           ".read": "auth != null",
           "$target": {

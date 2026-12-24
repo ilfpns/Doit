@@ -2,13 +2,14 @@ import Phaser from 'phaser';
 import { Aquarium, FEED_BUSY_MS, FEED_COOLDOWN_MS } from './Aquarium';
 import { CAT_COOLDOWN_MS, CAT_REACT_MS, type CatSprite } from './CatSprite';
 import { ContextMenu, type MenuItem } from './ContextMenu';
+import type { Turntable } from './Turntable';
 import { UNIT } from './iso';
 import type { CafeMap } from './world/cafe';
 import { STEP_HEIGHT } from './world/types';
 import { currentRoomId } from '../hooks/usePresence';
 import { claimInteract, isFree, serverNow, toLocal, watchInteracts, type InteractKind, type InteractLock } from '../multiplayer/interact';
 import { useAuthStore } from '../stores/auth';
-import { useGameStore } from '../stores/game';
+import { gameEvents, useGameStore } from '../stores/game';
 
 type Tile = { col: number; row: number };
 
@@ -49,7 +50,7 @@ type Target =
  * 클릭 판정은 씬 pointerup 에서 이 함수가 돌려준 hook 으로 직접 한다 (위에 겹친 캐릭터·움직이는 고양이에도 정확하게).
  * hook 이 true 면 씬은 걷지 않는다.
  */
-export function setupInteractions(scene: Phaser.Scene, map: CafeMap, cats: CatSprite[], walker: Walker): (p: Phaser.Input.Pointer) => boolean {
+export function setupInteractions(scene: Phaser.Scene, map: CafeMap, cats: CatSprite[], walker: Walker, turntable: Turntable | null = null): (p: Phaser.Input.Pointer) => boolean {
   const menu = new ContextMenu(scene);
   const tank = Aquarium.create(scene, map);
   const roomId = currentRoomId();
@@ -264,6 +265,12 @@ export function setupInteractions(scene: Phaser.Scene, map: CafeMap, cats: CatSp
     const cat = cats.filter((c) => c.visible && c.contains(wx, wy)).sort((a, b) => b.depth - a.depth)[0];
     if (cat) {
       start({ kind: 'cat', id: cat.def.id, cat });
+      return true;
+    }
+    // 턴테이블: 걸어가지 않고 바로 음악 신청 창
+    if (turntable?.contains(wx, wy)) {
+      menu.close();
+      gameEvents.emit('openMusic');
       return true;
     }
     if (tank?.contains(wx, wy)) {

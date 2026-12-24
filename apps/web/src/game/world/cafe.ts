@@ -7,7 +7,7 @@ import type { Facing, Seat, WorldMap } from './types';
  */
 
 export interface Furniture {
-  kind: 'counter' | 'bar' | 'table' | 'round' | 'sofa' | 'armchair' | 'coffeeTable' | 'plant' | 'floorLamp' | 'shelf' | 'bookcase' | 'credenza' | 'daybed' | 'beanbag' | 'tree' | 'bench' | 'streetLamp' | 'meetingTable' | 'sideboard' | 'tallPlant';
+  kind: 'counter' | 'bar' | 'table' | 'round' | 'sofa' | 'armchair' | 'coffeeTable' | 'plant' | 'floorLamp' | 'shelf' | 'bookcase' | 'credenza' | 'daybed' | 'beanbag' | 'tree' | 'bench' | 'streetLamp' | 'meetingTable' | 'sideboard' | 'tallPlant' | 'turntable';
   col: number;
   row: number;
   w: number;
@@ -147,6 +147,9 @@ export function buildCafe(cafeId?: string): CafeMap {
     [17, 8],
   ] as const) b.place({ kind: 'plant', col: c, row: r, w: 1, d: 1 });
   b.place({ kind: 'floorLamp', col: 12, row: 9, w: 1, d: 1 }); // 소파 왼쪽 팔걸이 옆
+  // LP 턴테이블: 카운터 왼쪽 끝 옆 (진열장 앞 통로 끝이라 길을 막지 않는다). 누르면 음악 신청
+  b.place({ kind: 'turntable', col: 8, row: 1, w: 1, d: 1 });
+  b.block(8, 0); // 뒤쪽 한 칸은 화분·카운터·턴테이블에 갇히니 막아 둔다
 
   return {
     floor: 1,
@@ -286,6 +289,8 @@ export function buildPlaza(): CafeMap {
   for (const r of [8, 9, 10]) b.seat('pbench', 7, r, 'pc');
   b.place({ kind: 'bench', col: 15, row: 8, w: 1, d: 3, facing: 'pc' }, false);
   for (const r of [8, 9, 10]) b.seat('pbench', 15, r, 'pc');
+  // LP 턴테이블: 트리 오른쪽 위 (벤치·문으로 가는 길에서 비켜서). 누르면 음악 신청
+  b.place({ kind: 'turntable', col: 14, row: 6, w: 1, d: 1 });
   // 가로등
   for (const [c, r] of [
     [6, 4],

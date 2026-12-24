@@ -7,10 +7,14 @@ import { connectFirestoreEmulator, doc, getDoc, getFirestore, setDoc } from 'fir
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { initializeApp as initAdmin } from 'firebase-admin/app';
 import { getFirestore as getAdminDb, Timestamp } from 'firebase-admin/firestore';
+import { getDatabase as getAdminRtdb } from 'firebase-admin/database';
 
 const projectId = 'demo-doit';
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
-const admin = getAdminDb(initAdmin({ projectId }));
+process.env.FIREBASE_DATABASE_EMULATOR_HOST ??= '127.0.0.1:9000';
+const adminApp = initAdmin({ projectId, databaseURL: `https://${projectId}-default-rtdb.firebaseio.com` });
+const admin = getAdminDb(adminApp);
+const rtdb = getAdminRtdb(adminApp);
 
 function client(name) {
   const app = initializeApp({ apiKey: 'demo-key', projectId, appId: name }, name);
@@ -230,6 +234,56 @@ await A.call('equipItem', { slot: 'hat', itemId: null });
 assert.equal((await admin.doc(`users/${uidA}`).get()).get('equipped.hat'), undefined);
 console.log('  장착 해제');
 await rejects(setDoc(doc(A.db, 'users', uidA), { coins: 99999 }, { merge: true }), 'permission-denied', '클라이언트 코인 수정 거부');
+
+console.log('음악 신청');
+{
+  // B 는 3반, A 는 어드민. 에뮬레이터 데이터를 재사용해도 되게 방 음악을 비우고 시작
+  const room = classId;
+  const music = rtdb.ref(`rooms/${room}/music`);
+  await music.remove();
+  await rejects(B.call('requestSong', { room, url: 'https://example.com/watch?v=jNQXAC9IVRw' }), 'invalid-argument', '유튜브 링크가 아니면 거부');
+  await rejects(B.call('requestSong', { room: 'cafe-9-9', url: 'jNQXAC9IVRw' }), 'invalid-argument', '없는 방 거부');
+  await rejects(B.call('requestSong', { room: 'cafe-2-1', url: 'jNQXAC9IVRw' }), 'permission-denied', '다른 반 카페에는 신청 거부');
+  await admin.doc(`users/${uidB}`).update({ coins: 10 });
+  await rejects(B.call('requestSong', { room, url: 'https://youtu.be/jNQXAC9IVRw' }), 'failed-precondition', '코인 부족하면 거부');
+  assert.equal((await music.get()).exists(), false, '거부되면 아무것도 안 올라감');
+  await admin.doc(`users/${uidB}`).update({ coins: 100 });
+  // 유튜브 oEmbed 로 제목을 가져온다 (에뮬레이터가 오프라인이면 id 가 제목)
+  const first = await B.call('requestSong', { room, url: 'https://youtu.be/jNQXAC9IVRw' });
+  assert.equal(first.position, 0, '비어 있으면 바로 재생');
+  assert.equal((await admin.doc(`users/${uidB}`).get()).get('coins'), 70, '30코인 차감');
+  let state = (await music.get()).val();
+  assert.equal(state.now.id, 'jNQXAC9IVRw');
+  assert.equal(state.now.by, uidB);
+  assert.ok(state.now.title.length > 0);
+  console.log(`  신청 → 바로 재생: ${state.now.title}`);
+  const second = await B.call('requestSong', { room, url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw&t=3' });
+  assert.equal(second.position, 1, '두 번째는 대기열 1번');
+  const third = await B.call('requestSong', { room, url: 'jNQXAC9IVRw' });
+  assert.equal(third.position, 2);
+  await rejects(B.call('requestSong', { room, url: 'jNQXAC9IVRw' }), 'resource-exhausted', '한 사람 대기 2곡 넘으면 거부');
+  assert.equal((await admin.doc(`users/${uidB}`).get()).get('coins'), 10, '거부된 신청은 코인 안 받음');
+  const key = state.now.key;
+  // 다음 곡: 다른 곡 key 면 무시, 20초 전이면 무시, 지나면 한 번만
+  assert.equal((await A.call('nextSong', { room, key: 'not-this-song' })).advanced, false, '다른 곡 key 는 무시');
+  assert.equal((await A.call('nextSong', { room, key })).advanced, false, '시작 직후엔 안 넘어감');
+  await music.child('now/startedAt').set(Date.now() - 30_000);
+  const both = await Promise.all([A.call('nextSong', { room, key }), B.call('nextSong', { room, key })]);
+  assert.equal(both.filter((r) => r.advanced).length, 1, '동시에 불러도 한 번만 넘어감');
+  state = (await music.get()).val();
+  assert.notEqual(state.now.key, key, '새 곡 key');
+  assert.equal(Object.keys(state.queue ?? {}).length, 1, '대기열에서 하나 빠짐');
+  assert.equal((await B.call('nextSong', { room, key })).advanced, false, '지난 곡 key 로 다시 불러도 무시');
+  console.log('  다음 곡은 한 번만 넘어감');
+  // 넘기기: 어드민은 바로
+  const skip = await A.call('skipSong', { room, key: state.now.key });
+  assert.equal(skip.skipped, true, '어드민 넘기기');
+  state = (await music.get()).val();
+  assert.equal(Object.keys(state.queue ?? {}).length, 0);
+  assert.equal(state.skips ?? null, null, '곡이 바뀌면 표 초기화');
+  await rejects(setDoc(doc(B.db, 'users', uidB), { coins: 999 }, { merge: true }), 'permission-denied', '클라이언트 코인 수정 거부');
+  console.log('  어드민 넘기기 → 마지막 곡');
+}
 
 console.log('보안 규칙');
 await rejects(setDoc(doc(A.db, 'users', uidA), { xp: 99999 }, { merge: true }), 'permission-denied', '클라이언트 xp 수정 거부');

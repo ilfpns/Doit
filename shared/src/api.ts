@@ -32,6 +32,12 @@ export interface Api {
   equipItem: { req: { slot: Slot; itemId: string | null }; res: { ok: true } };
   /** 앉을 때 책상에 놓이는 노트북·음료 고르기 */
   setDesk: { req: { laptop: LaptopId; drink: DrinkId }; res: { ok: true } };
+  /** 방 음악에 유튜브 곡 신청 (SONG_COST 코인). 지금 나오는 곡이 없으면 바로 튼다. position 은 대기열 순서 (0 = 바로 재생) */
+  requestSong: { req: { room: string; url: string }; res: { ok: true; position: number } };
+  /** 지금 곡(key)이 끝났다: 다음 곡으로. 여러 사람이 같이 불러도 한 번만 넘어간다 */
+  nextSong: { req: { room: string; key: string }; res: { advanced: boolean } };
+  /** 지금 곡(key) 넘기기 투표. 방 사람 절반이 찬성하면(어드민은 바로) 넘어간다 */
+  skipSong: { req: { room: string; key: string }; res: { votes: number; needed: number; skipped: boolean } };
 }
 
 export interface HeartbeatRes {

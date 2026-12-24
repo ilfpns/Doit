@@ -8,3 +8,4 @@ export * from './unique';
 export * from './acts';
 export * from './desk';
 export * from './cafes';
+export * from './music';
