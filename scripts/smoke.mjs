@@ -18,14 +18,17 @@ const adminApp = initAdmin({ projectId, databaseURL: `https://${projectId}-defau
 const admin = getAdminDb(adminApp);
 const rtdb = getAdminRtdb(adminApp);
 
+/** 에뮬레이터 주소의 포트 ("127.0.0.1:8080" → 8080). 기본 포트가 쓰이는 중이면 다른 포트로 띄우고 환경 변수로 넘긴다 */
+const port = (host, fallback) => Number(host?.split(':').pop()) || fallback;
+
 function client(name) {
   const app = initializeApp({ apiKey: 'demo-key', projectId, appId: name }, name);
   const auth = getAuth(app);
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099'}`, { disableWarnings: true });
   const db = getFirestore(app);
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectFirestoreEmulator(db, '127.0.0.1', port(process.env.FIRESTORE_EMULATOR_HOST, 8080));
   const fns = getFunctions(app, 'asia-northeast3');
-  connectFunctionsEmulator(fns, '127.0.0.1', 5001);
+  connectFunctionsEmulator(fns, '127.0.0.1', port(process.env.SMOKE_FUNCTIONS_HOST, 5001));
   const call = async (fn, data) => (await httpsCallable(fns, fn)(data)).data;
   return { auth, db, call };
 }
@@ -116,11 +119,16 @@ await C.call('createProfile', { name: `민수${RUN}`, appearance: lookC });
 console.log('  다른 이름·외형이면 생성');
 
 // 외형 바꾸기: 새 외형을 선점하고 예전 외형은 풀어 준다
+// 외형 바꾸기는 20코인 (처음 만들 때는 무료)
 const newA = await freeLook();
+await rejects(A.call('updateAppearance', { appearance: newA }), 'failed-precondition', '코인 없으면 외형 변경 거부');
+await admin.doc(`users/${uidA}`).update({ coins: 20 });
 await A.call('updateAppearance', { appearance: newA });
 assert.equal(lookKey((await admin.doc(`users/${uidA}`).get()).get('appearance')), lookKey(newA));
+assert.equal((await admin.doc(`users/${uidA}`).get()).get('coins'), 0, '외형 변경 20코인 차감');
 assert.equal((await admin.doc(`looks/${lookKey(lookA)}`).get()).exists, false, '예전 외형 선점 해제');
 console.log('  updateAppearance 로 외형 변경');
+await admin.doc(`users/${uidC}`).update({ coins: 20 });
 await C.call('updateAppearance', { appearance: lookA });
 assert.equal(lookKey((await admin.doc(`users/${uidC}`).get()).get('appearance')), lookKey(lookA));
 console.log('  풀린 외형은 다른 사람이 쓸 수 있음');
@@ -131,7 +139,7 @@ assert.equal((await admin.doc(`looks/${lookKey(lookC)}`).get()).exists, false, '
 
 // 이 기능 전에 만든 계정(선점 문서 없음): 다른 요청을 할 때 대신 선점해 둔다
 const legacyName = `옛날${RUN}`;
-await admin.doc(`users/${uidD}`).set({ name: legacyName, appearance: lookC, classId: 'cafe-2-3', level: 1, xp: 0, coins: 0 });
+await admin.doc(`users/${uidD}`).set({ name: legacyName, appearance: lookC, classId: 'cafe-2-3', level: 1, xp: 0, coins: 20 });
 const lookD = await freeLook();
 await D.call('updateAppearance', { appearance: lookD });
 assert.equal((await admin.doc(`looks/${lookKey(lookD)}`).get()).get('uid'), uidD);
@@ -288,6 +296,85 @@ console.log('음악 신청');
   assert.equal(state.skips ?? null, null, '곡이 바뀌면 표 초기화');
   await rejects(setDoc(doc(B.db, 'users', uidB), { coins: 999 }, { merge: true }), 'permission-denied', '클라이언트 코인 수정 거부');
   console.log('  어드민 넘기기 → 마지막 곡');
+}
+
+console.log('코인 사용처');
+{
+  const userB = async () => (await admin.doc(`users/${uidB}`).get()).data();
+  // 카페 메뉴: 코인을 내고 XP 보너스 (같은 메뉴는 연장)
+  await admin.doc(`users/${uidB}`).update({ coins: 0 });
+  await rejects(B.call('orderMenu', { itemId: 'latte' }), 'failed-precondition', '코인 없으면 주문 거부');
+  await rejects(B.call('orderMenu', { itemId: 'pizza' }), 'invalid-argument', '없는 메뉴 거부');
+  assert.equal((await userB()).cafeBuff, undefined, '거부되면 효과 없음');
+  await admin.doc(`users/${uidB}`).update({ coins: 50 });
+  const t0 = Date.now();
+  const o1 = await B.call('orderMenu', { itemId: 'latte' });
+  let u = await userB();
+  assert.equal(u.coins, 30, '카페라떼 20코인 차감');
+  assert.equal(u.cafeBuff.itemId, 'latte');
+  assert.ok(Math.abs(u.cafeBuff.until - (t0 + 30 * 60_000)) < 10_000, '30분 효과');
+  const o2 = await B.call('orderMenu', { itemId: 'latte' });
+  assert.ok(Math.abs(o2.until - (o1.until + 30 * 60_000)) < 10_000, '같은 메뉴는 시간 연장');
+  assert.equal((await userB()).coins, 10);
+  await rejects(B.call('orderMenu', { itemId: 'americano' }), 'failed-precondition', '남은 코인보다 비싼 메뉴 거부');
+  console.log('  주문 → 코인 차감 + 효과, 같은 메뉴는 연장');
+  // 효과 중 작업하면 XP +5%
+  const xp0 = (await userB()).xp ?? 0;
+  const { sessionId: sb } = await B.call('startSession', { category: 'study', title: '수학' });
+  await admin.doc(`sessions/${sb}`).update({ lastBeat: Timestamp.fromMillis(Date.now() - 60_000) });
+  const hbB = await B.call('heartbeat', { sessionId: sb });
+  const gained = (await userB()).xp - xp0;
+  assert.ok(Math.abs(gained - (hbB.validSec / 60) * 1.05) < 0.01, `메뉴 효과 XP +5% (got ${gained.toFixed(3)} for ${hbB.validSec}s)`);
+  await B.call('endSession', { sessionId: sb });
+  console.log(`  효과 중 ${hbB.validSec}초 작업 → XP ${gained.toFixed(3)} (+5%)`);
+
+  // 책상 꾸미기 소품: 한 번만 사고, 산 것만 놓는다
+  await admin.doc(`users/${uidB}`).update({ coins: 200 });
+  await B.call('buyDeco', { decoId: 'lamp' });
+  await rejects(B.call('buyDeco', { decoId: 'lamp' }), 'already-exists', '같은 소품 두 번 구매 거부');
+  await rejects(B.call('buyDeco', { decoId: 'monitor' }), 'failed-precondition', '코인 부족하면 소품 구매 거부');
+  await rejects(B.call('setDesk', { laptop: 'mint', drink: 'latte', deco: 'plant' }), 'failed-precondition', '안 산 소품 놓기 거부');
+  await B.call('setDesk', { laptop: 'mint', drink: 'latte', deco: 'lamp' });
+  u = await userB();
+  assert.equal(u.coins, 80, '스탠드 120코인 차감');
+  assert.deepEqual(u.deskOwned, ['lamp']);
+  assert.deepEqual(u.desk, { laptop: 'mint', drink: 'latte', deco: 'lamp' });
+  await B.call('setDesk', { laptop: 'mint', drink: 'latte', deco: null });
+  assert.deepEqual((await userB()).desk, { laptop: 'mint', drink: 'latte' }, '소품 빼기');
+  console.log('  책상 소품 구매(한 번만) + 놓기/빼기');
+
+  // 이름표 꾸미기: 사고 → 고르기
+  await admin.doc(`users/${uidB}`).update({ coins: 1000 });
+  for (const id of ['c_mint', 'f_gold', 't_focusgod']) await B.call('buyTag', { id });
+  await rejects(B.call('buyTag', { id: 'c_mint' }), 'already-exists', '같은 꾸미기 두 번 구매 거부');
+  await rejects(B.call('buyTag', { id: 'nope' }), 'invalid-argument', '없는 꾸미기 거부');
+  await rejects(B.call('setTag', { color: null, frame: null, title: 't_regular' }), 'failed-precondition', '안 산 칭호 거부');
+  await rejects(B.call('setTag', { color: 'f_gold', frame: null, title: null }), 'invalid-argument', '종류가 다른 꾸미기 거부');
+  await B.call('setTag', { color: 'c_mint', frame: 'f_gold', title: 't_focusgod' });
+  u = await userB();
+  assert.equal(u.coins, 1000 - 100 - 200 - 500, '이름 색 100 + 테두리 200 + 집중의 신 500');
+  assert.deepEqual(u.tag, { color: 'c_mint', frame: 'f_gold', title: 't_focusgod' });
+  await B.call('setTag', { color: null, frame: 'f_gold', title: null });
+  assert.deepEqual((await userB()).tag, { frame: 'f_gold' });
+  console.log('  이름표 구매 + 고르기');
+
+  // 외형: 그대로면 무료, 이름만 바꾸면 무료, 바뀌면 20코인
+  await admin.doc(`users/${uidB}`).update({ coins: 0 });
+  const lookB = (await userB()).appearance;
+  await B.call('updateAppearance', { appearance: lookB });
+  await B.call('createProfile', { name: `영희2${RUN}` });
+  await B.call('createProfile', { name: `영희3${RUN}`, appearance: lookB });
+  assert.equal((await userB()).coins, 0, '같은 외형·이름 바꾸기는 무료');
+  const lookB2 = await freeLook();
+  await rejects(B.call('createProfile', { name: `영희4${RUN}`, appearance: lookB2 }), 'failed-precondition', '이름과 함께 외형 바꿔도 코인 필요');
+  await admin.doc(`users/${uidB}`).update({ coins: 25 });
+  await B.call('createProfile', { name: `영희4${RUN}`, appearance: lookB2 });
+  u = await userB();
+  assert.equal(u.coins, 5, '외형 변경 20코인');
+  assert.equal(u.name, `영희4${RUN}`);
+  console.log('  외형 바꾸기 20코인, 이름 바꾸기 무료');
+  await rejects(setDoc(doc(B.db, 'users', uidB), { cafeBuff: { itemId: 'cheesecake', until: Date.now() + 1e9 } }, { merge: true }), 'permission-denied', '클라이언트 메뉴 효과 수정 거부');
+  await rejects(setDoc(doc(B.db, 'users', uidB), { tagOwned: ['t_focusgod'] }, { merge: true }), 'permission-denied', '클라이언트 보유 목록 수정 거부');
 }
 
 console.log('보안 규칙');

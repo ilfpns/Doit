@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { equippedItems, isActId, type ActId, type Appearance, type Equipped, type ItemDef } from '@doit/shared';
+import { equippedItems, isActId, tagStyle, type ActId, type Appearance, type Equipped, type ItemDef, type NameTag } from '@doit/shared';
 import { UNIT, depthOf, fillPolys, project } from '../iso';
 import { ACT_FRAMES, AVATAR_HEIGHT, FACING_ANGLE, avatarPolys, quantizeAngle, shownAct, type Facing, type Pose } from './model';
 import type { Bubble } from '../../multiplayer/presence';
@@ -74,9 +74,66 @@ export class AvatarSprite extends Phaser.GameObjects.Container {
   setLook(appearance: Appearance, name?: string, equipped?: Equipped) {
     this.appearance = appearance;
     this.items = equippedItems(equipped);
-    if (name !== undefined) this.nameText.setText(name);
+    if (name !== undefined && name !== this.nameText.text) {
+      this.nameText.setText(name);
+      this.drawFrame();
+    }
     this.drawnKey = '';
     this.redraw();
+  }
+
+  // ── 이름표 꾸미기 (이름 색·테두리·칭호) ──
+  /** 이름표 테두리 (고른 사람만 만든다) */
+  private tagBox: Phaser.GameObjects.Graphics | null = null;
+  /** 이름 위 작은 칭호 줄 (고른 사람만 만든다) */
+  private titleText: Phaser.GameObjects.Text | null = null;
+  private tagKey = '';
+  private tagFrame: { bg: string; line: string } | null = null;
+
+  /** 바뀌었을 때만 다시 그린다 (매 프레임 부르지 않는다) */
+  setTag(tag: NameTag | null | undefined) {
+    const key = tag ? `${tag.color ?? ''}|${tag.frame ?? ''}|${tag.title ?? ''}` : '';
+    if (key === this.tagKey) return;
+    this.tagKey = key;
+    const s = tagStyle(tag);
+    this.nameText.setColor(s.color ?? '#ffffff');
+    this.tagFrame = s.frame;
+    if (s.frame && !this.tagBox) {
+      this.tagBox = this.scene.add.graphics();
+      this.addAt(this.tagBox, this.getIndex(this.nameText));
+    }
+    this.tagBox?.setVisible(!!s.frame);
+    this.drawFrame();
+    if (s.title) {
+      if (!this.titleText) {
+        this.titleText = this.scene.add.text(0, 0, '', { ...TEXT_STYLE, fontSize: '10px', color: '#ffe3a3', strokeThickness: 3 }).setOrigin(0.5);
+        this.addAt(this.titleText, this.getIndex(this.nameText));
+      }
+      this.titleText.setText(s.title).setVisible(true);
+    } else this.titleText?.setVisible(false);
+    this.placeLabels();
+  }
+
+  private drawFrame() {
+    const g = this.tagBox;
+    const f = this.tagFrame;
+    if (!g || !f) return;
+    const w = Math.ceil(this.nameText.width) + 6;
+    const h = 15;
+    g.clear();
+    g.fillStyle(Phaser.Display.Color.HexStringToColor(f.bg).color, 0.88).fillRoundedRect(-w / 2, -h / 2, w, h, 3);
+    g.lineStyle(1, Phaser.Display.Color.HexStringToColor(f.line).color, 1).strokeRoundedRect(-w / 2, -h / 2, w, h, 3);
+  }
+
+  /** 앉거나 누우면(lift) 이름표가 내려온다. 칭호가 있으면 말풍선을 한 줄 위로 */
+  private lift = 0;
+  private placeLabels() {
+    const y = -AVATAR_HEIGHT - 12 + this.lift;
+    this.nameText.setY(y);
+    this.tagBox?.setY(y);
+    const titled = !!this.titleText?.visible;
+    this.titleText?.setY(y - 12);
+    this.bubble.setY(-AVATAR_HEIGHT - 20 + this.lift - (titled ? 12 : 0));
   }
 
   private bubbleData: Bubble | null = null;
@@ -212,8 +269,10 @@ export class AvatarSprite extends Phaser.GameObjects.Container {
     // 소파·빈백에 누우면 가구가 그림자를 대신하니 발밑 그림자는 숨긴다 (떠 보이지 않게)
     this.shadow.setVisible(this.pose !== 'lie' && this.pose !== 'lean');
     const lift = this.pose === 'sit' || this.pose === 'work' ? 18 : this.pose === 'sleep' ? 26 : this.pose === 'lie' ? 36 : this.pose === 'lean' ? 26 : 0;
-    this.nameText.setY(-AVATAR_HEIGHT - 12 + lift);
-    this.bubble.setY(-AVATAR_HEIGHT - 20 + lift);
+    if (lift !== this.lift) {
+      this.lift = lift;
+      this.placeLabels();
+    }
   }
 }
 

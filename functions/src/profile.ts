@@ -1,13 +1,16 @@
 import { FieldValue, type DocumentSnapshot, type Transaction } from 'firebase-admin/firestore';
 import {
+  APPEARANCE_CHANGE_COST,
   APPEARANCE_EXTRA_KEYS,
   STATS,
   appearanceKey,
+  isDecoId,
   isDrinkId,
   isLaptopId,
   nicknameKey,
   normalizeAppearance,
   randomAppearance,
+  sameAppearance,
   type Appearance,
 } from '@doit/shared';
 import { callable, db, HttpsError, requireString } from './util';
@@ -40,6 +43,18 @@ function requireAppearance(v: unknown): Appearance {
     if (raw[k] !== a[k]) throw new HttpsError('invalid-argument', '외형 값이 올바르지 않아요.');
   }
   return a;
+}
+
+/**
+ * 외형을 바꾸는 값: 처음(저장된 외형 없음)이나 그대로면 0, 실제로 바뀌면 APPEARANCE_CHANGE_COST.
+ * 코인이 모자라면 거부. 돌려준 필드를 users 문서 update 에 같이 넣는다
+ */
+function lookCharge(user: DocumentSnapshot, wanted: Appearance): { coins?: number } {
+  const old = user.get('appearance') as Appearance | undefined;
+  if (!old || sameAppearance(old, wanted)) return {};
+  const coins = (user.get('coins') as number | undefined) ?? 0;
+  if (coins < APPEARANCE_CHANGE_COST) throw new HttpsError('failed-precondition', `코인이 부족해요 (${APPEARANCE_CHANGE_COST}코인 필요)`);
+  return { coins: coins - APPEARANCE_CHANGE_COST };
 }
 
 type Write = (tx: Transaction) => void;
@@ -104,11 +119,13 @@ export const createProfile = callable<'createProfile'>(async (data, uid) => {
       const oldKey = nicknameKey(String(snap.get('name') ?? ''));
       const oldNameSnap = oldKey && oldKey !== key ? await tx.get(nameRef(oldKey)) : null;
       const writeLook = await planLook(tx, uid, snap.get('appearance'), wanted);
+      // 이름만 바꾸면 무료, 외형까지 바뀌면 코인
+      const charge = wanted ? lookCharge(snap, wanted) : {};
       // 쓰기
       tx.set(nameRef(key), claimData(uid));
       if (oldNameSnap && ownedBy(oldNameSnap, uid)) tx.delete(oldNameSnap.ref);
       writeLook(tx);
-      tx.update(ref, wanted ? { name, appearance: wanted } : { name });
+      tx.update(ref, wanted ? { name, appearance: wanted, ...charge } : { name });
       return;
     }
 
@@ -145,7 +162,7 @@ export const createProfile = callable<'createProfile'>(async (data, uid) => {
   return { ok: true };
 });
 
-/** 외형 바꾸기. users 문서는 서버만 쓰므로 클라이언트는 이 함수를 부른다. */
+/** 외형 바꾸기. users 문서는 서버만 쓰므로 클라이언트는 이 함수를 부른다. 실제로 바뀌면 코인을 받는다 */
 export const updateAppearance = callable<'updateAppearance'>(async (data, uid) => {
   const wanted = requireAppearance(data.appearance);
   const ref = db().doc(`users/${uid}`);
@@ -154,9 +171,10 @@ export const updateAppearance = callable<'updateAppearance'>(async (data, uid) =
     if (!snap.exists) throw new HttpsError('failed-precondition', '프로필을 먼저 만들어주세요.');
     const writeLook = await planLook(tx, uid, snap.get('appearance'), wanted);
     const writeName = await planNameBackfill(tx, uid, snap.get('name'));
+    const charge = lookCharge(snap, wanted);
     writeLook(tx);
     writeName(tx);
-    tx.update(ref, { appearance: wanted });
+    tx.update(ref, { appearance: wanted, ...charge });
   });
   return { ok: true };
 });
@@ -174,12 +192,16 @@ export const allocateStat = callable<'allocateStat'>(async (data, uid) => {
   return { ok: true };
 });
 
-/** 앉을 때 책상에 놓이는 노트북·음료 고르기 */
+/** 앉을 때 책상에 놓이는 노트북·음료·꾸미기 소품 고르기 (소품은 buyDeco 로 산 것만) */
 export const setDesk = callable<'setDesk'>(async (data, uid) => {
   if (!isLaptopId(data.laptop)) throw new HttpsError('invalid-argument', '노트북 종류가 올바르지 않아요.');
   if (!isDrinkId(data.drink)) throw new HttpsError('invalid-argument', '음료 종류가 올바르지 않아요.');
+  const deco = data.deco ?? null;
+  if (deco !== null && !isDecoId(deco)) throw new HttpsError('invalid-argument', '소품 종류가 올바르지 않아요.');
   const ref = db().doc(`users/${uid}`);
-  if (!(await ref.get()).exists) throw new HttpsError('failed-precondition', '프로필을 먼저 만들어 주세요.');
-  await ref.update({ desk: { laptop: data.laptop, drink: data.drink } });
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('failed-precondition', '프로필을 먼저 만들어 주세요.');
+  if (deco && !((snap.get('deskOwned') as string[] | undefined) ?? []).includes(deco)) throw new HttpsError('failed-precondition', '가지고 있지 않은 소품이에요.');
+  await ref.update({ desk: deco ? { laptop: data.laptop, drink: data.drink, deco } : { laptop: data.laptop, drink: data.drink } });
   return { ok: true };
 });

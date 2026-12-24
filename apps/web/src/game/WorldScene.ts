@@ -12,7 +12,8 @@ import { buildFloor, isWorkFloor, sceneKey, type CafeMap, type Floor, type Porta
 import { useAuthStore } from '../stores/auth';
 import { cafeBounds, chairRegistry, renderCafe, seatItemPolys } from './world/renderCafe';
 import { FACING_DELTA, STEP_HEIGHT, type Seat } from './world/types';
-import { isCafeId, liveAct, normalizeAppearance, normalizeDesk, type Desk } from '@doit/shared';
+import { MENU_BY_ID, isCafeId, liveAct, normalizeAppearance, normalizeDesk, type Desk, type MenuId } from '@doit/shared';
+import { treatPreviewPolys } from './world/deskItems';
 import { gameEvents, useGameStore } from '../stores/game';
 import { useRoomStore } from '../stores/room';
 import { bubbleFor, type PresenceState } from '../multiplayer/presence';
@@ -125,6 +126,7 @@ export class WorldScene extends Phaser.Scene {
     const st = useGameStore.getState();
     this.player = new AvatarSprite(this, st.appearance, st.name, st.equipped);
     this.player.heightAt = this.heightAt;
+    this.player.setTag(st.tag);
     this.player.enableHover();
     // 계단으로 올라오거나 내려왔으면 계단 입구에서 시작
     const viaStairs = st.arrivedVia === 'stairs';
@@ -255,6 +257,7 @@ export class WorldScene extends Phaser.Scene {
         if (s.appearance !== prev.appearance || s.name !== prev.name || s.equipped !== prev.equipped) this.player.setLook(s.appearance, s.name, s.equipped);
         if (s.locked && !prev.locked && !this.seat) this.goToNearestSeat();
         if (s.myBubble !== prev.myBubble) this.player.setBubble(s.myBubble);
+        if (s.tag !== prev.tag) this.player.setTag(s.tag);
         if (s.spectator !== prev.spectator) this.player.setVisible(!s.spectator);
         if (s.typing !== prev.typing) {
           // 입력창에 친 글자가 이동·앉기 키로 새지 않게 (눌린 채로 남은 키도 풀어 준다)
@@ -277,6 +280,7 @@ export class WorldScene extends Phaser.Scene {
     // 월드 이동 (P): 광장 / 우리 반 카페 / 2층 라운지
     const onTravel = (to: Floor) => to !== this.map.floor && (to === 0 || this.myCafe() || useGameStore.getState().visitCafe) && this.travel(to, to === 2 ? 'stairs' : 'door');
     gameEvents.on('travel', onTravel);
+    gameEvents.on('cafeOrdered', this.onOrdered);
     // game.destroy() 는 SHUTDOWN 없이 DESTROY 만 보낸다. 둘 다 정리해야 죽은 씬이 구독을 계속 받지 않는다.
     let cleaned = false;
     const cleanup = () => {
@@ -287,6 +291,7 @@ export class WorldScene extends Phaser.Scene {
       gameEvents.off('sit', onSit);
       gameEvents.off('goSeat', onGoSeat);
       gameEvents.off('travel', onTravel);
+      gameEvents.off('cafeOrdered', this.onOrdered);
       gameEvents.off('restartScene', onRestart);
     };
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
@@ -584,7 +589,7 @@ export class WorldScene extends Phaser.Scene {
     return true;
   }
 
-  /** 바리스타가 커피를 내준다: 바리스타는 손을 바삐, 잠시 뒤 내 머리 위로 김 나는 커피 + 말풍선 */
+  /** 카운터 앞에 도착: 바리스타가 주문을 받고 메뉴판이 열린다 (React CafeMenu). 주문은 서버가 코인을 받는다 */
   private serveCoffee() {
     const b = this.barista;
     if (!b) return;
@@ -592,20 +597,28 @@ export class WorldScene extends Phaser.Scene {
     b.setPose('work', 'pr');
     this.baristaTask.busyUntil = now + 2500;
     this.player.setPose('stand', Math.atan2(b.row - this.player.row, b.col - this.player.col));
-    if (now < this.coffeeReadyAt) {
-      this.baristaSay('금방 또 내려 드릴게요');
-      return;
-    }
-    this.coffeeReadyAt = now + 6000;
-    this.time.delayedCall(650, () => {
-      if (!this.player || this.exited) return;
-      this.baristaSay('따뜻한 커피 나왔어요');
-      this.popCoffee();
-    });
+    if (now < this.coffeeReadyAt) return; // 연타 방지
+    this.coffeeReadyAt = now + 800;
+    this.baristaSay('주문하시겠어요?');
+    gameEvents.emit('openCafeMenu');
   }
 
-  /** 머리 위로 김이 피어오르는 커피 컵이 잠깐 떠오른다 */
-  private popCoffee() {
+  /** 주문이 끝났다 (React → 씬): 바리스타가 바삐 만들고, 잠시 뒤 내 머리 위로 그 메뉴가 떠오른다 */
+  private onOrdered = (itemId: MenuId) => {
+    const b = this.barista;
+    const item = MENU_BY_ID[itemId];
+    if (!b || !item) return;
+    b.setPose('work', 'pr');
+    this.baristaTask.busyUntil = this.time.now + 2500;
+    this.time.delayedCall(650, () => {
+      if (!this.player || this.exited) return;
+      this.baristaSay(`${item.label} 나왔어요`);
+      this.popCoffee(itemId);
+    });
+  };
+
+  /** 머리 위로 주문한 메뉴(복셀)가 잠깐 떠오른다. 따뜻한 음료는 김이 피어오른다 */
+  private popCoffee(itemId: MenuId) {
     if (!this.textures.exists('dot')) {
       const d = this.make.graphics({ x: 0, y: 0 }, false);
       d.fillStyle(0xffffff, 1).fillCircle(4, 4, 4);
@@ -614,16 +627,17 @@ export class WorldScene extends Phaser.Scene {
     }
     const p = project(this.player.col * UNIT, this.player.row * UNIT, 56);
     const g = this.add.graphics().setDepth(1e6 + 6);
-    const draw = (oy: number) => {
-      g.clear();
-      g.fillStyle(0xf3ead9, 1).fillRoundedRect(p.x - 5, oy - 7, 10, 9, 2); // 컵
-      g.fillStyle(0xffffff, 1).fillRect(p.x - 5, oy - 7, 10, 2); // 윗테
-      g.fillStyle(0x6f4a2f, 1).fillRect(p.x - 4, oy - 6, 8, 1.6); // 커피
-      g.lineStyle(1.4, 0xf3ead9, 1).strokeCircle(p.x + 6, oy - 2, 2.4); // 손잡이
-    };
-    draw(p.y);
+    // 컵 자리(4.5 x 4.5) 기준 폴리곤을 가운데 맞추고 크게
+    fillPolys(g, treatPreviewPolys(itemId), 0, 0);
+    g.setScale(2.2).setPosition(p.x, p.y + 6);
+    this.tweens.add({ targets: g, y: p.y - 8, duration: 1800, ease: 'Sine.easeOut' });
+    const hot = itemId === 'latte' || itemId === 'chocoLatte';
+    if (!hot) {
+      this.tweens.add({ targets: g, alpha: 0, delay: 1900, duration: 450, onComplete: () => g.destroy() });
+      return;
+    }
     const steam = this.add
-      .particles(p.x, p.y - 8, 'dot', {
+      .particles(p.x, p.y - 18, 'dot', {
         lifespan: 850,
         speedY: { min: -18, max: -10 },
         speedX: { min: -4, max: 4 },
@@ -634,9 +648,7 @@ export class WorldScene extends Phaser.Scene {
         blendMode: 'ADD',
       })
       .setDepth(1e6 + 6);
-    const st = { y: p.y };
-    this.tweens.add({ targets: st, y: p.y - 14, duration: 1800, ease: 'Sine.easeOut', onUpdate: () => draw(st.y) });
-    this.tweens.add({ targets: steam, y: p.y - 22, duration: 1800, ease: 'Sine.easeOut' });
+    this.tweens.add({ targets: steam, y: p.y - 34, duration: 1800, ease: 'Sine.easeOut' });
     this.time.delayedCall(1500, () => steam.stop());
     this.tweens.add({ targets: g, alpha: 0, delay: 1900, duration: 450, onComplete: () => { g.destroy(); steam.destroy(); } });
   }
@@ -1127,7 +1139,7 @@ export class WorldScene extends Phaser.Scene {
       }
     }
     for (const [id, { working, desk }] of want) {
-      const key = `${working ? 1 : 0}|${desk.laptop}|${desk.drink}`;
+      const key = `${working ? 1 : 0}|${desk.laptop}|${desk.drink}|${desk.deco ?? ''}|${desk.treat ?? ''}`;
       const cur = this.seatItems.get(id);
       if (cur && cur.key === key) continue;
       const seat = this.map.seats.find((s) => s.id === id);
@@ -1188,6 +1200,7 @@ export class WorldScene extends Phaser.Scene {
         const sprite = new AvatarSprite(this, state.appearance, state.name, state.equipped);
         sprite.heightAt = this.heightAt;
         sprite.enableHover();
+        sprite.setTag(state.tag);
         sprite.setTilePos(state.col, state.row);
         sprite.setPose(state.pose, state.angle ?? state.facing);
         const remote: Remote = { sprite, state, lookKey, buf: [], offset: Infinity, movedAt: 0, heading: 0, gap: 100, jitter: 20 };
@@ -1195,6 +1208,7 @@ export class WorldScene extends Phaser.Scene {
         this.remotes.set(uid, remote);
       } else {
         if (r.lookKey !== lookKey) r.sprite.setLook(state.appearance, state.name, state.equipped);
+        r.sprite.setTag(state.tag);
         if (r.state !== state) pushSample(r, state);
         r.state = state;
         r.lookKey = lookKey;

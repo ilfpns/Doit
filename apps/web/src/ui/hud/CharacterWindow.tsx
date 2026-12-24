@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { leaveAndSignOut } from '../../hooks/usePresence';
-import { cafeOf, STATS, STAT_DESC, STAT_LABELS, levelFromXp, normalizeAppearance, normalizeDesk, statLevelFromMinutes, totalStat, type Appearance, type Desk, type Stat } from '@doit/shared';
+import { APPEARANCE_CHANGE_COST, cafeOf, STATS, STAT_DESC, STAT_LABELS, levelFromXp, normalizeAppearance, normalizeDesk, sameAppearance, statLevelFromMinutes, totalStat, type Appearance, type Desk, type Stat } from '@doit/shared';
 import { call, errorMessage } from '../../firebase/api';
 import { useAuthStore } from '../../stores/auth';
 import type { Facing } from '../../game/avatar/model';
 import { AvatarCanvas } from '../AvatarCanvas';
 import { AppearanceEditor } from '../AppearanceEditor';
 import { DeskPicker } from '../DeskPicker';
+import { TagEditor } from '../TagEditor';
 import { Icon, STAT_ICON } from '../Icon';
 import { Bar, Button, Modal } from '../kit';
 
@@ -14,7 +15,7 @@ const FACINGS: Facing[] = ['pr', 'pc', 'nr', 'nc'];
 
 export function CharacterWindow({ onClose }: { onClose: () => void }) {
   const { uid, profile } = useAuthStore();
-  const [tab, setTab] = useState<'stats' | 'look' | 'desk'>('stats');
+  const [tab, setTab] = useState<'stats' | 'look' | 'desk' | 'tag'>('stats');
   const [look, setLook] = useState<Appearance>(() => normalizeAppearance(profile?.appearance));
   const [desk, setDesk] = useState<Desk>(() => normalizeDesk(profile?.desk));
   const [facing, setFacing] = useState(0);
@@ -36,9 +37,12 @@ export function CharacterWindow({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   };
-  const lookChanged = JSON.stringify(look) !== JSON.stringify(normalizeAppearance(profile.appearance));
+  const lookChanged = !sameAppearance(look, profile.appearance);
+  // 처음 고르는 외형(예전 계정)은 무료, 그 뒤로 바꿀 때마다 코인
+  const lookCost = profile.appearance ? APPEARANCE_CHANGE_COST : 0;
+  const lookPoor = lookChanged && (profile.coins ?? 0) < lookCost;
   const savedDesk = normalizeDesk(profile.desk);
-  const deskChanged = desk.laptop !== savedDesk.laptop || desk.drink !== savedDesk.drink;
+  const deskChanged = desk.laptop !== savedDesk.laptop || desk.drink !== savedDesk.drink || desk.deco !== savedDesk.deco;
 
   return (
     <Modal onClose={onClose} title="캐릭터">
@@ -78,6 +82,9 @@ export function CharacterWindow({ onClose }: { onClose: () => void }) {
             <button className={`chip ${tab === 'desk' ? 'on' : ''}`} onClick={() => setTab('desk')}>
               책상
             </button>
+            <button className={`chip ${tab === 'tag' ? 'on' : ''}`} onClick={() => setTab('tag')}>
+              꾸미기
+            </button>
           </div>
 
           {tab === 'stats' ? (
@@ -114,17 +121,26 @@ export function CharacterWindow({ onClose }: { onClose: () => void }) {
             </>
           ) : tab === 'desk' ? (
             <>
-              <DeskPicker value={desk} onChange={setDesk} />
-              <Button className="mt-4 w-full" icon="save" disabled={busy || !deskChanged} onClick={() => run(() => call('setDesk', desk))}>
+              <DeskPicker value={desk} onChange={setDesk} owned={profile.deskOwned ?? []} coins={profile.coins ?? 0} />
+              <Button
+                className="mt-4 w-full"
+                icon="save"
+                disabled={busy || !deskChanged}
+                onClick={() => run(() => call('setDesk', { laptop: desk.laptop, drink: desk.drink, deco: desk.deco ?? null }))}
+              >
                 저장
               </Button>
             </>
+          ) : tab === 'tag' ? (
+            <TagEditor name={profile.name} tag={profile.tag} owned={profile.tagOwned ?? []} coins={profile.coins ?? 0} />
           ) : (
             <>
               <AppearanceEditor value={look} onChange={setLook} />
-              <Button className="mt-4 w-full" icon="save" disabled={busy || !lookChanged} onClick={() => run(() => call('updateAppearance', { appearance: look }))}>
-                저장
+              <Button className="mt-4 w-full" icon="save" disabled={busy || !lookChanged || lookPoor} onClick={() => run(() => call('updateAppearance', { appearance: look }))}>
+                {lookCost ? `저장 · ${lookCost}코인` : '저장'}
               </Button>
+              {lookPoor && <p className="mt-2 text-xs text-bad">코인이 부족해요 ({lookCost}코인 필요)</p>}
+              {!lookPoor && lookCost > 0 && <p className="mt-2 text-[11px] text-dim">외형을 바꿀 때마다 {lookCost}코인이 들어요. 이름 바꾸기는 무료예요.</p>}
             </>
           )}
           {error && <p className="mt-2 text-xs text-bad">{error}</p>}

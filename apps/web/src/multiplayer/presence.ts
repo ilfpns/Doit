@@ -1,4 +1,4 @@
-import { CATEGORIES, type ActState, type Appearance, type Category, type Desk, type Equipped } from '@doit/shared';
+import { CATEGORIES, type ActState, type Appearance, type Category, type Desk, type Equipped, type NameTag } from '@doit/shared';
 import type { Facing, Pose } from '../game/avatar/model';
 
 /** rooms/{방}/presence/{uid} 에 올라가는 실시간 상태. 방은 우리 반 카페 id 또는 광장(PLAZA_ROOM) */
@@ -8,6 +8,8 @@ export interface PresenceState {
   equipped?: Equipped;
   /** 앉으면 책상에 놓이는 노트북·음료 (옛 클라이언트는 없음 → 기본값) */
   desk?: Desk;
+  /** 이름 색·테두리·칭호 (산 것 중 고른 것. 옛 클라이언트는 없음 → 기본 이름표) */
+  tag?: NameTag;
   col: number;
   row: number;
   facing: Facing;

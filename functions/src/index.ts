@@ -8,6 +8,7 @@ export { buyItem, equipItem } from './shop';
 export { pruneChat } from './chat';
 export { billingGuard } from './billing';
 export { requestSong, nextSong, skipSong } from './music';
+export { orderMenu, buyDeco, buyTag, setTag } from './spend';
 export {
   startSession,
   heartbeat,

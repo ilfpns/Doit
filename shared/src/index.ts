@@ -9,3 +9,5 @@ export * from './acts';
 export * from './desk';
 export * from './cafes';
 export * from './music';
+export * from './cafeMenu';
+export * from './nameTag';

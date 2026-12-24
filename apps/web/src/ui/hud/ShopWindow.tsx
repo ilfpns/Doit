@@ -53,6 +53,11 @@ export function ShopWindow({ onClose }: { onClose: () => void }) {
           <div className="mt-1 text-[11px] text-dim">
             장비 보너스 EXP {pct(buff)} <span className="opacity-70">(최대 {pct(ITEM_BUFF_CAP)})</span>
           </div>
+          {/* 코인 쓰는 곳 안내 */}
+          <div className="mt-3 w-full rounded-[4px] bg-black/20 px-2.5 py-2 text-[10px] leading-relaxed text-dim">
+            <div className="mb-0.5 text-muted">코인 사용처</div>
+            상점 장비 · 바리스타 카페 메뉴 · 캐릭터(C) 책상 소품·이름표 꾸미기 · 외형 바꾸기 · 음악 신청
+          </div>
         </div>
 
         <div className="min-w-0">

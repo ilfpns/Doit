@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { collection, doc, documentId, getDoc, getDocs, query, where } from 'firebase/firestore';
-import { normalizeAppearance, type Appearance, type Equipped } from '@doit/shared';
+import { normalizeAppearance, normalizeTag, type Appearance, type Equipped, type NameTag } from '@doit/shared';
 import { db } from '../firebase/client';
 import { FACING_ANGLE } from '../game/avatar/model';
 import { buildLounge } from '../game/world/cafe';
@@ -18,6 +18,7 @@ interface Member {
   name: string;
   appearance: Appearance;
   equipped?: Equipped;
+  tag?: NameTag;
 }
 
 export const useMembersStore = create<{ members: Record<string, Member> }>(() => ({ members: {} }));
@@ -39,8 +40,8 @@ export function useClassMembers() {
       for (let i = 0; i < ids.length; i += 30) {
         const snap = await getDocs(query(collection(db, 'users'), where(documentId(), 'in', ids.slice(i, i + 30)))).catch(() => null);
         snap?.forEach((d) => {
-          const u = d.data() as { name?: string; appearance?: Appearance; equipped?: Equipped };
-          if (u.name) out[d.id] = { name: u.name, appearance: normalizeAppearance(u.appearance), equipped: u.equipped };
+          const u = d.data() as { name?: string; appearance?: Appearance; equipped?: Equipped; tag?: NameTag; tagOwned?: string[] };
+          if (u.name) out[d.id] = { name: u.name, appearance: normalizeAppearance(u.appearance), equipped: u.equipped, tag: normalizeTag(u.tag, u.tagOwned ?? []) };
         });
       }
       if (alive) useMembersStore.setState({ members: out });
@@ -78,6 +79,7 @@ export function sleepersFor(members: Record<string, Member>, others: Record<stri
       name: m.name,
       appearance: m.appearance,
       equipped: m.equipped,
+      tag: m.tag,
       col: seat.col + 0.5,
       row: seat.row + 0.5,
       facing: seat.facing,
