@@ -15,6 +15,16 @@ export function Record({ size = 22, spin }: { size?: number; spin: boolean }) {
 
 const chip = 'shrink-0 rounded-[5px] px-2 py-1 text-xs outline-none transition-colors disabled:cursor-default disabled:opacity-40';
 
+/** 접어 둔 상태는 다음에 들어와도 그대로 (이 기기에만) */
+const COLLAPSE_KEY = 'doit:musicCollapsed';
+const readCollapsed = () => {
+  try {
+    return localStorage.getItem(COLLAPSE_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
 /** 넘기기에 필요한 표 수 (지금 방에 있는 사람 절반) */
 function useNeeded() {
   const online = useRoomStore((s) => Object.values(s.others).filter((o) => !o.offlineAt).length) + 1;
@@ -38,6 +48,16 @@ export function MusicBar({ onOpen }: { onOpen: () => void }) {
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const volRef = useRef<HTMLDivElement>(null);
+  const [collapsed, setCollapsedState] = useState(readCollapsed);
+  const setCollapsed = (v: boolean) => {
+    setCollapsedState(v);
+    setVolOpen(false);
+    try {
+      localStorage.setItem(COLLAPSE_KEY, v ? '1' : '0');
+    } catch {
+      /* 저장 못 해도 지금만 접힌다 */
+    }
+  };
 
   // 잠깐 뜨는 안내는 3초 뒤 지운다
   useEffect(() => {
@@ -70,6 +90,18 @@ export function MusicBar({ onOpen }: { onOpen: () => void }) {
 
   const title = now ? now.title : on ? 'lofi hip hop radio' : '음악 꺼짐';
   const sub = now ? `신청: ${now.byName}` : '기본 로파이';
+
+  // 접으면 돌아가는 LP 하나만 남는다 (누르면 다시 펼침). 음악은 계속 나온다
+  if (collapsed)
+    return (
+      <button
+        onClick={() => setCollapsed(false)}
+        title={now ? `${now.title} · 펼치기` : '음악 · 펼치기'}
+        className="panel pointer-events-auto grid h-9 w-9 place-items-center outline-none hover:brightness-110"
+      >
+        <Record spin={on && playing} />
+      </button>
+    );
 
   return (
     <div className="pointer-events-auto relative flex flex-col items-end">
@@ -115,6 +147,9 @@ export function MusicBar({ onOpen }: { onOpen: () => void }) {
         )}
         <button onClick={onOpen} className={`${chip} bg-[rgb(255_154_82/0.16)] text-[#ffba78] hover:bg-[rgb(255_154_82/0.24)]`}>
           신청
+        </button>
+        <button onClick={() => setCollapsed(true)} className={`${chip} px-1.5 text-dim hover:text-muted`} title="접기" aria-label="음악 막대 접기">
+          <Icon name="chevronDown" size={14} />
         </button>
       </div>
     </div>
