@@ -1,4 +1,5 @@
 import type { Poly } from '../voxel';
+import type { OutfitId } from '@doit/shared';
 import { partsToPolys, type Part } from './model';
 
 /** 카페 고양이 세 마리: 삼색이(1층), 랙돌·고등어 턱시도(2층) */
@@ -81,8 +82,9 @@ const COATS: Record<CatKind, Coat> = {
 /**
  * 고양이 복셀. 로컬 (f: 앞, s: 옆, z: 위). 사람(56)보다 훨씬 작게 (키 ~19).
  * walk 는 frame 으로 다리를 번갈아 내민다. sit 은 홀수 frame 에서 고개를 숙인다 (핥기).
+ * outfit: 반 사람들이 사 준 옷 (목도리·리본·반다나·산타 모자)
  */
-export function catPolys(kind: CatKind, angle: number, pose: CatPose, frame = 0): Poly[] {
+export function catPolys(kind: CatKind, angle: number, pose: CatPose, frame = 0, outfit: OutfitId | null = null): Poly[] {
   const c = COATS[kind];
   const parts: Part[] = [];
   const add = (f: number, s: number, z: number, fl: number, sl: number, h: number, color: number) => parts.push({ f, s, z, fl, sl, h, color });
@@ -97,6 +99,29 @@ export function catPolys(kind: CatKind, angle: number, pose: CatPose, frame = 0)
     add(hf + 1.5, -4, hz + 7, 2.5, 2.4, 3, c.earL);
     add(hf + 1.5, 1.6, hz + 7, 2.5, 2.4, 3, c.earR);
     for (const m of c.marks) if (m.on === 'head') add(hf + 1 + m.f * 0.6, m.s, hz + 7, m.fl * 0.8, m.sl, 0.5, m.color);
+  };
+  /** 옷: hf·hz 는 머리 상자의 뒤·아래, top 은 머리 윗면, neck 은 목 높이 */
+  const wear = (hf: number, top: number, neck: number) => {
+    if (outfit === 'scarf') {
+      add(hf - 1.2, -4.4, neck, 3.2, 8.8, 2.4, 0xc8433a);
+      add(hf - 1, -4.4, neck + 0.9, 3, 8.8, 0.6, 0xf1e6d2);
+      add(hf - 0.8, 3.6, neck - 4, 2, 1.4, 4, 0xc8433a);
+    } else if (outfit === 'bandana') {
+      add(hf - 1, -4.3, neck, 2.8, 8.6, 1.8, 0x3f6fb0);
+      add(hf + 1, -2.6, neck - 2.6, 1.4, 5.2, 2.6, 0x3f6fb0);
+      add(hf + 1.1, -1.2, neck - 4, 1.4, 2.4, 1.4, 0x3f6fb0);
+      add(hf + 1.6, -1.6, neck - 1.2, 0.4, 0.8, 0.8, 0xf6f2ea);
+    } else if (outfit === 'ribbon') {
+      add(hf + 2, -2.8, top, 2, 2, 2.4, 0xff8fb0);
+      add(hf + 2, 0.8, top, 2, 2, 2.4, 0xff8fb0);
+      add(hf + 2.1, -0.8, top + 0.3, 2, 1.6, 1.8, 0xd9547a);
+    } else if (outfit === 'santa') {
+      add(hf + 0.4, -4.3, top, 6.4, 8.6, 1.6, 0xf6f2ea);
+      add(hf + 1.1, -3.4, top + 1.6, 4.8, 6.8, 2.4, 0xc8433a);
+      add(hf + 1.6, -2.4, top + 4, 3.6, 4.8, 2, 0xc8433a);
+      add(hf + 1.2, -1, top + 6, 2.4, 2.2, 1.6, 0xc8433a);
+      add(hf + 0.4, -0.9, top + 7.6, 1.9, 1.9, 1.9, 0xf6f2ea);
+    }
   };
   const back = (bf: number, bz: number, scale = 1) => {
     for (const m of c.marks) if (m.on === 'back') add(bf + m.f * scale, m.s, bz, m.fl * scale, m.sl, 0.5, m.color);
@@ -115,6 +140,7 @@ export function catPolys(kind: CatKind, angle: number, pose: CatPose, frame = 0)
     ] as const)
       add(lf + step * ph, ls, 0, 2.5, 2.5, 5, c.legs);
     head(5, 9);
+    wear(5, 16, 7.6);
     // 꼬리: 뒤로 뻗었다가 위로
     add(-12, -1, 10, 4, 2, 2, c.tail);
     add(-13, -1, 12, 2, 2, 6, c.tail);
@@ -128,6 +154,7 @@ export function catPolys(kind: CatKind, angle: number, pose: CatPose, frame = 0)
     // frame 이 홀수면 고개를 살짝 숙인다 (츄르 핥기)
     const dip = frame % 2 ? 1.4 : 0;
     head(-1 + dip * 0.5, 12 - dip);
+    wear(-1 + dip * 0.5, 19 - dip, 10.6 - dip);
     // 꼬리: 옆으로 감아 앞발 쪽으로
     add(-6, 4.5, 0, 8, 2, 2, c.tail);
     add(1, 3, 0, 2.5, 2, 2, c.tail);
@@ -143,6 +170,7 @@ export function catPolys(kind: CatKind, angle: number, pose: CatPose, frame = 0)
     add(5.5, -4, 6.5, 2.5, 2.4, 2.6, c.earL);
     add(5.5, 1.6, 6.5, 2.5, 2.4, 2.6, c.earR);
     add(-8, 4.5, 0, 11, 2, 2, c.tail);
+    wear(4, 6.5, 0.8);
   }
   return partsToPolys(parts, angle);
 }

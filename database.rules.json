@@ -26,6 +26,13 @@
           ".read": "auth != null",
           ".write": false
         },
+        "fireworks": {
+          ".read": "auth != null",
+          ".write": false,
+          ".indexOn": [
+            "at"
+          ]
+        },
         "interact": {
           ".read": "auth != null",
           "$target": {

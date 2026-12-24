@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
-import { UNIT, boxPolys, depthOf, fillPolys, project } from './iso';
+import { UNIT, boxPolys, depthOf, fillPolys, project, shade } from './iso';
 import { quantizeAngle } from './avatar/model';
 import { catPolys, type CatKind, type CatPose } from './avatar/cat';
 import { findPath } from './path';
 import type { CafeMap } from './world/cafe';
 import { STEP_HEIGHT } from './world/types';
+import { CHURU_COOLDOWN_MS, CHURU_REACT_MS, topFans, type CatGoodsDoc, type OutfitId } from '@doit/shared';
+import { useCatGoodsStore } from '../stores/spend';
 
 /** 고양이가 평소에 돌아다니는 범위 (층별). 자리·막힌 칸은 빼고 고른다 */
 export interface CatDef {
@@ -36,15 +38,17 @@ const hash = (a: number, b: number) => {
   const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
   return x - Math.floor(x);
 };
+/** 방석 색 (털 색과 어울리게) */
+const CUSHION_COLOR: Record<CatKind, number> = { calico: 0x6f9a8a, ragdoll: 0xc77a8a, tabby: 0xd9a13b };
 const idSeed = (id: string) => [...id].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 1000;
 
 type Pt = { col: number; row: number };
 
 /** 쓰다듬기 / 츄르: 이 동안은 돌아다니지 않고 반응한다 */
 export type CatReaction = 'pet' | 'treat';
-export const CAT_REACT_MS: Record<CatReaction, number> = { pet: 4000, treat: 3200 };
+export const CAT_REACT_MS: Record<CatReaction, number> = { pet: 4000, treat: CHURU_REACT_MS };
 /** 같은 고양이에게 다시 할 수 있기까지 (반응 시작부터, 방 전체 공통: 잠금의 until) */
-export const CAT_COOLDOWN_MS: Record<CatReaction, number> = { pet: 5000, treat: 10_000 };
+export const CAT_COOLDOWN_MS: Record<CatReaction, number> = { pet: 5000, treat: CHURU_COOLDOWN_MS };
 const HEART_LIFE = 1400;
 
 /** 작은 픽셀 하트 (5×5) */
@@ -52,6 +56,20 @@ const HEART = ['.x.x.', 'xxxxx', 'xxxxx', '.xxx.', '..x..'];
 
 /** 지금 이 층에서 자고 있는 사람들 (씬이 넘겨준다) */
 export type SleepersFn = () => (Pt & { id: string })[];
+
+/** 씬이 넘겨주는 것들: 사람 위치(1등 팬 찾기), 반 기금 캣타워 */
+export interface CatEnv {
+  /** 이 층에 있는 그 사람의 위치 (없으면 null) */
+  whereIs(uid: string): Pt | null;
+  /** 캣타워가 있으면 그 칸과 꼭대기 높이 */
+  tower(): { col: number; row: number; z: number } | null;
+}
+/** 1등 팬이 이 층에 있으면 한 구간에 그 곁으로 갈 확률 */
+const FAN_P = 0.35;
+/** 방석이 있으면 한 구간에 방석에 가서 쉴 확률 */
+const CUSHION_P = 0.3;
+/** 캣타워가 있으면 꼭대기에 올라가 쉴 확률 (1층 치즈) */
+const TOWER_P = 0.25;
 
 /**
  * 카페 고양이. 구간(24초)마다 목적지를 하나 골라 길찾기로 걸어가고, 도착하면 앉는다.
@@ -80,6 +98,13 @@ export class CatSprite extends Phaser.GameObjects.Container {
   private stick: Phaser.GameObjects.Graphics;
   private stickKey = '';
   private talk: Phaser.GameObjects.Text;
+  /** 방석 (있으면 고양이 자리에 깔린다) */
+  private cushionG: Phaser.GameObjects.Graphics | null = null;
+  private goodsRef: CatGoodsDoc | undefined;
+  private outfit: OutfitId | null = null;
+  /** 캣타워 꼭대기에 올라가 있으면 그 자리 */
+  private perch: { col: number; row: number; z: number } | null = null;
+  private towerGoal: { col: number; row: number; z: number } | null = null;
   col = 0;
   row = 0;
 
@@ -88,6 +113,7 @@ export class CatSprite extends Phaser.GameObjects.Container {
     readonly def: CatDef,
     private map: CafeMap,
     private sleepers: SleepersFn,
+    private env: CatEnv | null = null,
   ) {
     super(scene, 0, 0);
     const seatTiles = new Set(map.seats.map((s) => `${s.col},${s.row}`));
@@ -152,7 +178,7 @@ export class CatSprite extends Phaser.GameObjects.Container {
   }
 
   /** 이번 구간 목적지: 가끔은 자는 사람 바로 옆 빈 바닥, 아니면 구역 안 아무 곳 (자는 고양이 자리는 피함) */
-  private pickTarget(k: number, now: number): { to: Pt; lookAt: Pt | null } {
+  private pickTarget(k: number, now: number): { to: Pt; lookAt: Pt | null; rest?: boolean } {
     const sleepers = this.sleepers();
     if (sleepers.length && hash(this.seed + 11, k) < VISIT_P) {
       const who = [...sleepers].sort((a, b) => a.id.localeCompare(b.id))[Math.floor(hash(this.seed + 17, k) * sleepers.length)]!;
@@ -162,9 +188,29 @@ export class CatSprite extends Phaser.GameObjects.Container {
       for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if ((dc || dr) && this.isFloorFree(c0 + dc, r0 + dr)) near.push({ col: c0 + dc + 0.5, row: r0 + dr + 0.5 });
       if (near.length) return { to: near[Math.floor(hash(this.seed + 13, k) * near.length)]!, lookAt: { col: who.col, row: who.row } };
     }
-    const bed = PAIR.includes(this.def.id) ? this.bedAt(now) : null;
+    // 1등 팬이 이 층에 있으면 그 곁으로 (모두 같은 구간 해시로 정해서 화면마다 같게)
+    const fan = topFans(this.goods(), 1)[0];
+    const fanAt = fan && this.env?.whereIs(fan.uid);
+    if (fanAt && hash(this.seed + 31, k) < FAN_P) {
+      const near = this.freeAround(fanAt);
+      if (near.length) return { to: near[Math.floor(hash(this.seed + 37, k) * near.length)]!, lookAt: { col: fanAt.col, row: fanAt.row } };
+    }
+    const tower = this.def.floor === 1 ? this.env?.tower() : null;
+    if (tower && hash(this.seed + 41, k) < TOWER_P) {
+      // 캣타워 앞 칸까지 걸어가서 꼭대기로 폴짝
+      const near = this.freeAround({ col: tower.col + 0.5, row: tower.row + 0.5 });
+      if (near.length) {
+        this.towerGoal = tower;
+        return { to: near[Math.floor(hash(this.seed + 43, k) * near.length)]!, lookAt: null };
+      }
+    }
+    if (this.goods()?.cushion && hash(this.seed + 47, k) < CUSHION_P) return { to: this.cushionSpot(), lookAt: null, rest: true };
+    const bed = PAIR.includes(this.def.id) ? this.bedFor(this.otherSleeper(now), now) : null;
     let p = this.spot(k);
+    if (this.goods()?.cushion && p.col === this.cushionSpot().col && p.row === this.cushionSpot().row) p = this.spot(k + 3000);
     if (bed && p.col === bed.col && p.row === bed.row) p = this.spot(k + 1000);
+    // 반 기금 장식(캣타워·화분)이 나중에 놓여 막힌 칸이면 다른 곳
+    if (this.map.blocked[Math.floor(p.row)]?.[Math.floor(p.col)]) p = this.spot(k + 2000);
     return { to: p, lookAt: null };
   }
 
@@ -193,6 +239,7 @@ export class CatSprite extends Phaser.GameObjects.Container {
 
   update(now: number) {
     if (!this.spots.length) return;
+    this.syncGoods();
     const dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 0;
     this.lastNow = now;
     this.drawFx(now);
@@ -213,7 +260,8 @@ export class CatSprite extends Phaser.GameObjects.Container {
 
     // 2층 짝 중 자는 차례: 정해진 자리에서 내내 식빵 자세로 잔다
     if (this.isSleeping(now)) {
-      const bed = this.bedAt(now);
+      this.perch = null;
+      const bed = this.bedFor(this.def.id, now);
       this.col = bed.col;
       this.row = bed.row;
       this.path = [];
@@ -226,12 +274,14 @@ export class CatSprite extends Phaser.GameObjects.Container {
     const k = Math.floor((now + this.seed * 37) / SEG_MS);
     if (k !== this.seg) {
       this.seg = k;
-      const { to, lookAt } = this.pickTarget(k, now);
+      this.perch = null;
+      this.towerGoal = null;
+      const { to, lookAt, rest } = this.pickTarget(k, now);
       this.lookAt = lookAt;
       const tiles = findPath(this.map.blocked, { col: Math.floor(this.col), row: Math.floor(this.row) }, { col: Math.floor(to.col), row: Math.floor(to.row) }, 3000, this.map.heights, STEP_HEIGHT);
       this.path = tiles ? tiles.map((t) => ({ col: t.col + 0.5, row: t.row + 0.5 })) : [];
       if (this.path.length) this.path[this.path.length - 1] = to;
-      this.restPose = PAIR.includes(this.def.id) || lookAt || hash(this.seed + 3, k) < 0.45 ? 'sit' : 'loaf';
+      this.restPose = rest ? 'loaf' : PAIR.includes(this.def.id) || lookAt || hash(this.seed + 3, k) < 0.45 ? 'sit' : 'loaf';
       this.restAngle = hash(this.seed + 5, k) < 0.6 ? Math.PI / 4 : hash(this.seed + 7, k) * Math.PI * 2;
     }
 
@@ -256,6 +306,15 @@ export class CatSprite extends Phaser.GameObjects.Container {
         }
       }
       this.draw('walk', this.heading, Math.floor(now / 160) % 4);
+      return;
+    }
+    // 캣타워 앞에 왔으면 꼭대기로 (다음 구간이 되면 내려온다)
+    if (this.towerGoal) {
+      this.perch = this.towerGoal;
+      this.towerGoal = null;
+    }
+    if (this.perch) {
+      this.draw('loaf', this.restAngle, 0);
       return;
     }
     // 도착: 자는 사람 옆이면 그쪽을 보고 앉는다
@@ -336,14 +395,74 @@ export class CatSprite extends Phaser.GameObjects.Container {
   }
 
   private draw(pose: CatPose, angle: number, frame: number) {
-    const key = `${pose}|${quantizeAngle(angle).toFixed(2)}|${frame}`;
+    const key = `${pose}|${quantizeAngle(angle).toFixed(2)}|${frame}|${this.outfit ?? ''}`;
     if (key !== this.drawnKey) {
       this.drawnKey = key;
       this.body_.clear();
-      fillPolys(this.body_, catPolys(this.def.kind, quantizeAngle(angle), pose, frame));
+      fillPolys(this.body_, catPolys(this.def.kind, quantizeAngle(angle), pose, frame, this.outfit));
     }
-    const p = project(this.col * UNIT, this.row * UNIT);
+    // 캣타워 위: 칸은 앞 칸 그대로 두고(다가가기용) 그림만 꼭대기에
+    const at = this.perch && !this.reaction ? { col: this.perch.col + 0.5, row: this.perch.row + 0.5 } : this;
+    const p = project(at.col * UNIT, at.row * UNIT, this.perch && !this.reaction ? this.perch.z : 0);
     this.setPosition(p.x, p.y);
-    this.setDepth(depthOf(this.col, this.row) + 1);
+    this.setDepth(depthOf(at.col, at.row) + 1);
+  }
+
+  private goods(): CatGoodsDoc | undefined {
+    return useCatGoodsStore.getState().goods[this.def.id];
+  }
+
+  /** 용품 문서가 바뀌었으면 옷·방석을 다시 맞춘다 (바뀔 때만) */
+  private syncGoods() {
+    const g = this.goods();
+    if (g === this.goodsRef) return;
+    this.goodsRef = g;
+    this.outfit = g?.outfit ?? null;
+    if (g?.cushion && !this.cushionG) {
+      const c = this.cushionSpot();
+      const p = project(c.col * UNIT, c.row * UNIT);
+      const color = CUSHION_COLOR[this.def.kind];
+      this.cushionG = this.scene.add.graphics().setScale(1.4).setPosition(p.x, p.y).setDepth(depthOf(c.col, c.row) - 1);
+      fillPolys(this.cushionG, [
+        ...boxPolys(-9, -9, 0, 18, 18, 3, shade(color, -0.12)),
+        ...boxPolys(-8, -8, 3, 16, 16, 1.5, color),
+        ...boxPolys(-1, -1, 4.5, 2, 2, 0.6, shade(color, -0.25)),
+      ]);
+      this.once(Phaser.GameObjects.Events.DESTROY, () => this.cushionG?.destroy());
+    } else if (!g?.cushion && this.cushionG) {
+      this.cushionG.destroy();
+      this.cushionG = null;
+    }
+  }
+
+  /** 방석 자리: 고양이마다 정해진 한 곳 (2층 둘은 서로 다른 곳) */
+  private cushionSpot(): Pt {
+    return CatSprite.cushionOf(this.def.id, this.spots);
+  }
+
+  private static cushionOf(id: string, spots: Pt[]): Pt {
+    const i = Math.floor(hash(idSeed(id) + 99, 5) * spots.length);
+    const j = id === PAIR[1] && i === Math.floor(hash(idSeed(PAIR[0]!) + 99, 5) * spots.length) ? (i + 3) % spots.length : i;
+    return spots[j] ?? { col: 0.5, row: 0.5 };
+  }
+
+  /** 2층 짝 중 지금 자는 애 */
+  private otherSleeper(now: number) {
+    return CatSprite.sleeperAt(now);
+  }
+
+  /** 자는 애의 잠자리: 그 애 방석이 있으면 방석, 아니면 시간대마다 정한 곳 */
+  private bedFor(id: string, now: number): Pt {
+    if (useCatGoodsStore.getState().goods[id]?.cushion) return CatSprite.cushionOf(id, this.spots);
+    return this.bedAt(now);
+  }
+
+  /** 그 지점 둘레 빈 바닥 칸들 */
+  private freeAround(at: Pt): Pt[] {
+    const c0 = Math.floor(at.col);
+    const r0 = Math.floor(at.row);
+    const near: Pt[] = [];
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) if ((dc || dr) && this.isFloorFree(c0 + dc, r0 + dr)) near.push({ col: c0 + dc + 0.5, row: r0 + dr + 0.5 });
+    return near;
   }
 }

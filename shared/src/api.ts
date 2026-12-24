@@ -5,6 +5,9 @@ import type { SessionStatus } from './session';
 import type { DrinkId, LaptopId } from './desk';
 
 import type { CafeId } from './cafes';
+import type { UpgradeId } from './fund';
+import type { FireworkKind } from './fireworks';
+import type { CatGoodsItem } from './catgoods';
 
 
 /** Cloud Functions callable 요청/응답 타입. 클라이언트와 서버가 같이 쓴다. */
@@ -38,6 +41,14 @@ export interface Api {
   nextSong: { req: { room: string; key: string }; res: { advanced: boolean } };
   /** 지금 곡(key) 넘기기 투표. 방 사람 절반이 찬성하면(어드민은 바로) 넘어간다 */
   skipSong: { req: { room: string; key: string }; res: { votes: number; needed: number; skipped: boolean } };
+  /** 우리 반 공동 기금에 코인 넣기 (FUND_MIN~FUND_MAX). unlocked 는 이번에 새로 열린 장식 */
+  donateFund: { req: { amount: number }; res: { fund: number; unlocked: UpgradeId[] } };
+  /** 광장 하늘에 폭죽 (광장에 있을 때만, 한 사람 10초에 한 번) */
+  launchFirework: { req: { kind: FireworkKind }; res: { ok: true } };
+  /** 츄르 값 내기: 내가 잡은 츄르 잠금(at)이 아직 내 것이면 코인을 받고 잠금에 paidAt 을 적는다 (그때부터 다 같이 먹는 모습) */
+  payChuru: { req: { room: string; catId: string; at: number }; res: { ok: true } };
+  /** 고양이 방석·옷 사 주기 (그 반 카페에 있는 사람) */
+  buyCatGoods: { req: { room: string; catId: string; item: CatGoodsItem }; res: { ok: true } };
 }
 
 export interface HeartbeatRes {

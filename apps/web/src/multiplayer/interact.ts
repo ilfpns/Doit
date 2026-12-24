@@ -27,6 +27,8 @@ export interface InteractLock {
   row: number;
   /** 어항: 먹이를 뿌릴 어항 안 x (월드 유닛) */
   x?: number;
+  /** 츄르: 서버가 코인을 받은 시각 (payChuru 가 적는다. 반응은 이때부터, busy·until 도 이 기준으로 다시 잡힌다) */
+  paidAt?: number;
 }
 
 let offset = 0;

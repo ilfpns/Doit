@@ -18,14 +18,17 @@ const adminApp = initAdmin({ projectId, databaseURL: `https://${projectId}-defau
 const admin = getAdminDb(adminApp);
 const rtdb = getAdminRtdb(adminApp);
 
+/** 에뮬레이터 포트: 기본 포트가 쓰이는 중이면 다른 포트로 띄운 에뮬레이터에 붙을 수 있게 (emulators:exec 가 *_EMULATOR_HOST 를 넣어 준다) */
+const port = (host, d) => Number(host?.split(':').pop() ?? d);
+
 function client(name) {
   const app = initializeApp({ apiKey: 'demo-key', projectId, appId: name }, name);
   const auth = getAuth(app);
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099'}`, { disableWarnings: true });
   const db = getFirestore(app);
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectFirestoreEmulator(db, '127.0.0.1', port(process.env.FIRESTORE_EMULATOR_HOST, 8080));
   const fns = getFunctions(app, 'asia-northeast3');
-  connectFunctionsEmulator(fns, '127.0.0.1', 5001);
+  connectFunctionsEmulator(fns, '127.0.0.1', Number(process.env.SMOKE_FUNCTIONS_PORT ?? 5001));
   const call = async (fn, data) => (await httpsCallable(fns, fn)(data)).data;
   return { auth, db, call };
 }
@@ -288,6 +291,121 @@ console.log('음악 신청');
   assert.equal(state.skips ?? null, null, '곡이 바뀌면 표 초기화');
   await rejects(setDoc(doc(B.db, 'users', uidB), { coins: 999 }, { merge: true }), 'permission-denied', '클라이언트 코인 수정 거부');
   console.log('  어드민 넘기기 → 마지막 곡');
+}
+
+console.log('반 공동 기금');
+{
+  // B 는 3반, C 는 반 없음. 에뮬레이터 데이터를 재사용해도 되게 기금을 비우고 시작
+  const fundRef = admin.doc(`classFunds/${classId}`);
+  await fundRef.delete();
+  await admin.doc(`users/${uidB}`).update({ coins: 1000 });
+  await admin.doc(`users/${uidC}`).update({ coins: 1000 });
+  await rejects(C.call('donateFund', { amount: 100 }), 'failed-precondition', '반 없으면 기부 거부');
+  assert.equal((await admin.doc(`users/${uidC}`).get()).get('coins'), 1000, '거부되면 코인 그대로');
+  await rejects(B.call('donateFund', { amount: 5 }), 'invalid-argument', '최소 금액 미만 거부');
+  await rejects(B.call('donateFund', { amount: 1001 }), 'invalid-argument', '한 번 최대 금액 초과 거부');
+  await rejects(B.call('donateFund', { amount: 12.5 }), 'invalid-argument', '소수 금액 거부');
+  let r = await B.call('donateFund', { amount: 250 });
+  assert.equal(r.fund, 250);
+  assert.deepEqual(r.unlocked, [], '300 전엔 아무것도 안 열림');
+  r = await B.call('donateFund', { amount: 100 });
+  assert.equal(r.fund, 350);
+  assert.deepEqual(r.unlocked, ['gallery'], '300 넘으면 첫 장식 열림');
+  assert.equal((await admin.doc(`users/${uidB}`).get()).get('coins'), 650, '기부한 만큼 차감');
+  await admin.doc(`users/${uidA}`).update({ coins: 1000 });
+  r = await A.call('donateFund', { amount: 1000 });
+  assert.equal(r.fund, 1350);
+  assert.deepEqual(r.unlocked, ['plants', 'rug', 'catTower', 'stringLights'], '한 번에 여러 문턱');
+  const fd = (await fundRef.get()).data();
+  assert.equal(fd.donors[uidB].total, 350, '사람별 누적');
+  assert.equal(fd.donors[uidA].total, 1000);
+  await admin.doc(`users/${uidB}`).update({ coins: 5 });
+  await rejects(B.call('donateFund', { amount: 10 }), 'failed-precondition', '코인 부족하면 기부 거부');
+  assert.equal((await fundRef.get()).get('fund'), 1350, '거부되면 기금 그대로');
+  assert.equal((await getDoc(doc(C.db, 'classFunds', classId))).get('fund'), 1350, '다른 반 사람도 기금 읽기 (광장 간판)');
+  await rejects(setDoc(doc(B.db, 'classFunds', classId), { fund: 99999 }), 'permission-denied', '클라이언트 기금 수정 거부');
+  console.log('  기부 → 누적 → 문턱마다 장식 열림');
+}
+
+console.log('광장 폭죽');
+{
+  const list = rtdb.ref('rooms/plaza/fireworks');
+  await list.remove();
+  await rtdb.ref(`rooms/plaza/presence/${uidB}`).remove();
+  await admin.doc(`users/${uidB}`).update({ coins: 120, fireworkAt: 0 });
+  await rejects(B.call('launchFirework', { kind: 'gold' }), 'failed-precondition', '광장에 없으면 거부');
+  await rtdb.ref(`rooms/plaza/presence/${uidB}`).set({ name: 'b', col: 1, row: 1, state: 'idle' });
+  await rejects(B.call('launchFirework', { kind: 'nuke' }), 'invalid-argument', '없는 폭죽 거부');
+  await B.call('launchFirework', { kind: 'gold' });
+  assert.equal((await admin.doc(`users/${uidB}`).get()).get('coins'), 70, '50코인 차감');
+  let evs = Object.values((await list.get()).val() ?? {});
+  assert.equal(evs.length, 1);
+  assert.equal(evs[0].by, uidB);
+  assert.equal(evs[0].kind, 'gold');
+  assert.ok(Math.abs(evs[0].at - Date.now()) < 10_000, '서버 시각');
+  await rejects(B.call('launchFirework', { kind: 'color' }), 'resource-exhausted', '10초 안에 또 쏘기 거부');
+  assert.equal((await admin.doc(`users/${uidB}`).get()).get('coins'), 70, '거부되면 코인 그대로');
+  await admin.doc(`users/${uidB}`).update({ fireworkAt: Date.now() - 11_000 });
+  await rejects(B.call('launchFirework', { kind: 'heart' }), 'failed-precondition', '코인 부족 (하트 100) 거부');
+  // 1분 지난 기록은 다음에 쏠 때 치운다
+  await list.child('old-one').set({ by: 'x', byName: 'x', kind: 'gold', at: Date.now() - 120_000 });
+  await B.call('launchFirework', { kind: 'color' });
+  assert.equal((await admin.doc(`users/${uidB}`).get()).get('coins'), 20);
+  evs = (await list.get()).val() ?? {};
+  assert.equal(evs['old-one'], undefined, '오래된 폭죽 정리');
+  assert.equal(Object.keys(evs).length, 2);
+  await rtdb.ref(`rooms/plaza/presence/${uidB}`).remove();
+  console.log('  폭죽 50코인 + 10초 제한 + 오래된 기록 정리');
+}
+
+console.log('고양이 용품');
+{
+  const room = classId;
+  const cat = 'cat-calico';
+  const lock = rtdb.ref(`rooms/${room}/interact/${cat}`);
+  const goodsRef = admin.doc(`catGoods/${room}_${cat}`);
+  await goodsRef.delete();
+  await lock.remove();
+  const coinsB = async () => (await admin.doc(`users/${uidB}`).get()).get('coins');
+  await admin.doc(`users/${uidB}`).update({ coins: 100 });
+  await rejects(B.call('payChuru', { room, catId: cat, at: 123 }), 'failed-precondition', '잠금 없이 츄르 결제 거부');
+  assert.equal(await coinsB(), 100, '잠금이 없으면 돈 안 받음');
+  const at = Date.now();
+  const treat = (uid, t) => ({ uid, name: 'x', kind: 'treat', at: t, busy: t + 15_000, until: t + 15_000, col: 3, row: 2 });
+  await lock.set(treat(uidB, at));
+  await B.call('payChuru', { room, catId: cat, at });
+  assert.equal(await coinsB(), 90, '츄르 10코인');
+  const paid = (await lock.get()).val();
+  assert.ok(paid.paidAt >= at, '잠금에 결제 시각');
+  assert.ok(paid.busy > paid.paidAt && paid.until >= paid.busy, '반응·쿨타임은 결제 시각부터');
+  assert.equal((await goodsRef.get()).get(`fans.${uidB}`), 1, '츄르 팬 점수 1');
+  await rejects(B.call('payChuru', { room, catId: cat, at }), 'failed-precondition', '같은 잠금 두 번 결제 거부');
+  const at2 = Date.now();
+  await lock.set(treat(uidA, at2));
+  await rejects(B.call('payChuru', { room, catId: cat, at: at2 }), 'failed-precondition', '남의 잠금으로 결제 거부');
+  assert.equal(await coinsB(), 90, '거부되면 코인 그대로');
+  await rejects(C.call('payChuru', { room, catId: cat, at: at2 }), 'permission-denied', '다른 반(반 없음) 고양이 거부');
+  await rejects(B.call('payChuru', { room, catId: 'cat-tiger', at: at2 }), 'invalid-argument', '없는 고양이 거부');
+  await lock.remove();
+
+  await admin.doc(`users/${uidB}`).update({ coins: 400 });
+  await B.call('buyCatGoods', { room, catId: cat, item: 'cushion' });
+  assert.equal(await coinsB(), 200, '방석 200');
+  await rejects(B.call('buyCatGoods', { room, catId: cat, item: 'cushion' }), 'already-exists', '방석 두 번 거부');
+  await B.call('buyCatGoods', { room, catId: cat, item: 'scarf' });
+  assert.equal(await coinsB(), 50, '옷 150');
+  await rejects(B.call('buyCatGoods', { room, catId: cat, item: 'scarf' }), 'already-exists', '이미 입은 옷 거부');
+  await rejects(B.call('buyCatGoods', { room, catId: cat, item: 'ribbon' }), 'failed-precondition', '코인 부족하면 옷 거부');
+  await rejects(B.call('buyCatGoods', { room, catId: cat, item: 'crown' }), 'invalid-argument', '없는 용품 거부');
+  await rejects(B.call('buyCatGoods', { room: 'cafe-2-1', catId: cat, item: 'cushion' }), 'permission-denied', '다른 반 고양이 거부');
+  const g = (await goodsRef.get()).data();
+  assert.equal(g.cushion, true);
+  assert.equal(g.outfit, 'scarf');
+  assert.equal(g.fans[uidB], 1 + 20 + 15, '팬 점수 누적 (츄르 1 + 방석 20 + 옷 15)');
+  assert.ok(g.fanNames[uidB]);
+  assert.equal((await getDoc(doc(B.db, 'catGoods', `${room}_${cat}`))).get('outfit'), 'scarf', '클라이언트 읽기');
+  await rejects(setDoc(doc(B.db, 'catGoods', `${room}_${cat}`), { outfit: 'santa' }), 'permission-denied', '클라이언트 용품 수정 거부');
+  console.log('  츄르 10코인 (잠금 확인 후) + 방석·옷 + 팬 점수');
 }
 
 console.log('보안 규칙');

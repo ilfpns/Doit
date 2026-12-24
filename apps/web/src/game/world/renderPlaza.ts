@@ -5,6 +5,7 @@ import { GlowLayer } from './glow';
 import { PLAZA_CAFES, type CafeMap, type Furniture } from './cafe';
 import { useAuthStore } from '../../stores/auth';
 import { turntablePolys } from '../Turntable';
+import { Sparks } from './fireworks';
 
 /**
  * 광장: 반 카페 넷(건물)이 뒤를 둘러싸고, 가운데 크리스마스 트리, 벤치, 가로등, 눈 쌓인 돌바닥, 내리는 눈.
@@ -147,7 +148,7 @@ export function renderPlaza(scene: Phaser.Scene, map: CafeMap): GlowLayer {
   const solids: Solid[] = [];
   let order = 0;
   const layer = (polys: Poly[]) => add(scene, polys, -1e7 + 1 + order++ * 0.01);
-  const signs: { x: number; y: number; text: string; color: string }[] = [];
+  const signs: { x: number; y: number; text: string; color: string; cafe: string }[] = [];
 
   // 모서리 건물: 두 뒷벽이 만나는 곳을 채우는 조금 높은 벽돌 건물
   {
@@ -191,11 +192,15 @@ export function renderPlaza(scene: Phaser.Scene, map: CafeMap): GlowLayer {
       layer(out);
     }
   }
+  plazaSigns.clear();
   for (const s of signs)
-    scene.add
-      .text(s.x, s.y, s.text, { fontFamily: 'Galmuri11, sans-serif', fontSize: '12px', color: s.color, stroke: '#1a120d', strokeThickness: 3, resolution: 2 })
-      .setOrigin(0.5)
-      .setDepth(-1e7 + 2);
+    plazaSigns.set(
+      s.cafe,
+      scene.add
+        .text(s.x, s.y, s.text, { fontFamily: 'Galmuri11, sans-serif', fontSize: '12px', color: s.color, stroke: '#1a120d', strokeThickness: 3, resolution: 2 })
+        .setOrigin(0.5)
+        .setDepth(-1e7 + 2),
+    );
 
   // ── 하늘 + 스카이라인 ──
   renderSkyline(scene, solids);
@@ -361,7 +366,7 @@ function cafeBuilding(
   cf: (typeof PLAZA_CAFES)[number],
   spec: { h: number; depth: number },
   glow: Glow,
-  signs: { x: number; y: number; text: string; color: string }[],
+  signs: { x: number; y: number; text: string; color: string; cafe: string }[],
 ): Poly[] {
   const out: Poly[] = [];
   const f = FACADE[cf.cafe] ?? FACADE['cafe-2-3']!;
@@ -434,7 +439,7 @@ function cafeBuilding(
   sbox(out, s, mid - 46.5, -4, 152, 93, 4.5, 1.6, SNOW);
   {
     const [sx, sy] = wp(s, mid, -3.8, 138);
-    signs.push({ x: sx, y: sy, text: `2학년 ${cf.short}`, color: cf.cafe === useAuthStore.getState().profile?.classId ? '#ffd59a' : '#f1e6d2' });
+    signs.push({ cafe: cf.cafe, x: sx, y: sy, text: `2학년 ${cf.short}`, color: cf.cafe === useAuthStore.getState().profile?.classId ? '#ffd59a' : '#f1e6d2' });
     glow.fillStyle(0xffd59a, 0.09).fillEllipse(sx, sy - 2, 120, 34);
   }
   // 위층 창 (지붕까지 여유가 있으면)
@@ -1063,44 +1068,42 @@ function newYearCountdown(scene: Phaser.Scene, f: Furniture) {
   scene.time.addEvent({ delay: 1000, loop: true, callback: tick });
 
   // 새해 첫 10분: 트리 위로 불꽃놀이
-  const fx = scene.add.graphics().setDepth(1e6 + 4).setBlendMode(Phaser.BlendModes.ADD);
-  type Spark = { x: number; y: number; vx: number; vy: number; life: number; color: number };
-  let sparks: Spark[] = [];
+  const sparks = new Sparks(scene, 1e6 + 4);
   let next = 0;
   const colors = [0xffd27a, 0xff8a6a, 0x9fd8ff, 0xb8f08a, 0xff9fd0];
-  const step = (time: number, delta: number) => {
+  const step = (time: number) => {
     const since = Date.now() - NEW_YEAR;
     if (since < 0 || since > 10 * 60_000) {
-      if (sparks.length) {
-        sparks = [];
-        fx.clear();
-      }
+      sparks.clear();
       return;
     }
-    const dt = Math.min(0.05, delta / 1000);
     if (time > next) {
       next = time + 500 + Math.random() * 900;
-      const bx = x + (Math.random() - 0.5) * 360;
-      const by = y - 40 - Math.random() * 120;
-      const color = colors[Math.floor(Math.random() * colors.length)]!;
-      for (let i = 0; i < 36; i++) {
-        const a = (i / 36) * Math.PI * 2;
-        const v = 60 + Math.random() * 50;
-        sparks.push({ x: bx, y: by, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, color });
-      }
+      sparks.burst(x + (Math.random() - 0.5) * 360, y - 40 - Math.random() * 120, colors);
     }
-    fx.clear();
-    for (const sp of sparks) {
-      sp.x += sp.vx * dt;
-      sp.y += sp.vy * dt;
-      sp.vy += 40 * dt;
-      sp.life -= dt * 0.7;
-      if (sp.life > 0) fx.fillStyle(sp.color, sp.life).fillRect(sp.x - 1.2, sp.y - 1.2, 2.4, 2.4);
-    }
-    sparks = sparks.filter((sp) => sp.life > 0);
   };
   scene.events.on(Phaser.Scenes.Events.UPDATE, step);
   const off = () => scene.events.off(Phaser.Scenes.Events.UPDATE, step);
   scene.events.once(Phaser.Scenes.Events.SHUTDOWN, off);
   scene.events.once(Phaser.Scenes.Events.DESTROY, off);
+}
+
+/** 광장 카페 간판 글씨 (반 id → 글씨). 반 기금 금색 현판이 글씨 색을 바꾼다 */
+export const plazaSigns = new Map<string, Phaser.GameObjects.Text>();
+
+/** 금색 현판: 그 반 간판 판을 금테로 덮는 다각형 (구워 둔 간판 위에 따로 얹는다) */
+export function goldSignPolys(cafe: string): Poly[] {
+  const cf = PLAZA_CAFES.find((c) => c.cafe === cafe);
+  if (!cf) return [];
+  const s = cf.side;
+  const mid = ((cf.span[0] + cf.span[1]) * U) / 2;
+  const GOLD = 0xe0b04a;
+  const out: Poly[] = [];
+  out.push(qv(s, mid - 46.5, mid + 46.5, -3.9, 123, 153, GOLD, { colors: [0xb07e2a, 0xb07e2a, 0xffe08a, 0xffe08a] }));
+  out.push(qv(s, mid - 43, mid + 43, -4, 126.5, 149.5, 0x2a1e14));
+  out.push(qv(s, mid - 41.5, mid + 41.5, -4.1, 128, 129, GOLD, { alpha: 0.85 }));
+  out.push(qv(s, mid - 41.5, mid + 41.5, -4.1, 147, 148, GOLD, { alpha: 0.85 }));
+  // 양 끝 작은 장식 못
+  for (const u of [mid - 44.8, mid + 43.2]) out.push(qv(s, u, u + 1.6, -4.1, 137, 139, 0xfff0b8));
+  return out;
 }
