@@ -29,7 +29,7 @@ const hash = (s: string) => {
  */
 export function setupPlazaFireworks(scene: Phaser.Scene, map: CafeMap) {
   if (map.kind !== 'plaza' || !useAuthStore.getState().uid) return;
-  const sparks = new Sparks(scene, 1e6 + 4);
+  const sparks = new Sparks(scene, 1e6 + 4, false);
   const center = project((map.cols * UNIT) / 2, (map.rows * UNIT) / 2);
   const seen = new Set<string>();
 
@@ -37,13 +37,15 @@ export function setupPlazaFireworks(scene: Phaser.Scene, map: CafeMap) {
     if (seen.has(key)) return;
     seen.add(key);
     const look = LOOK[ev.kind] ?? LOOK.gold;
+    // 광장은 멀리 잡혀 있어서(확대 < 1) 불꽃을 화면 기준 크기로 키운다
+    const k = 1 / scene.cameras.main.zoom;
     const x = center.x + (hash(key) - 0.5) * 420;
-    const y = center.y - 240 - hash(key + 'y') * 110;
+    // 광장 위 하늘 (지붕 위에서 터져도 보이게 일반 합성으로 그린다)
+    const y = center.y - 300 - hash(key + 'y') * 110;
     // 늦게 받은 만큼 조금 늦게 (거의 바로)
     const wait = Math.max(0, Math.min(600, toLocal(ev.at) + 300 - Date.now()));
     scene.time.delayedCall(wait, () => {
-      sparks.burst(x, y, look.colors, look.shape, look.mixed);
-      const k = 1 / scene.cameras.main.zoom;
+      sparks.burst(x, y, look.colors, look.shape, look.mixed, 2.2 * k);
       const label = scene.add
         .text(x, y + 60, `${ev.byName}님의 폭죽`, {
           fontFamily: 'Galmuri11, sans-serif',

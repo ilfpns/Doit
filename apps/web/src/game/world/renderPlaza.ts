@@ -1079,7 +1079,7 @@ function newYearCountdown(scene: Phaser.Scene, f: Furniture) {
     }
     if (time > next) {
       next = time + 500 + Math.random() * 900;
-      sparks.burst(x + (Math.random() - 0.5) * 360, y - 40 - Math.random() * 120, colors);
+      sparks.burst(x + (Math.random() - 0.5) * 360, y - 40 - Math.random() * 120, colors, 'ring', false, 1.6 / scene.cameras.main.zoom);
     }
   };
   scene.events.on(Phaser.Scenes.Events.UPDATE, step);
