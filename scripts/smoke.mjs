@@ -1,6 +1,8 @@
 // M1 통합 스모크 테스트. 에뮬레이터 위에서 실행한다:
 //   npx firebase emulators:exec --project demo-doit "node scripts/smoke.mjs"
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { initializeApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, signInAnonymously } from 'firebase/auth';
 import { connectFirestoreEmulator, doc, getDoc, getFirestore, setDoc } from 'firebase/firestore';
@@ -50,8 +52,11 @@ const uidD = D.auth.currentUser.uid;
 
 // 닉네임은 전체에서 겹칠 수 없으므로 실행마다 다른 이름을 쓴다 (에뮬레이터 데이터를 재사용해도 통과하도록).
 const RUN = Date.now().toString(36).slice(-4);
-// looks/{key} 와 같은 형식 (shared/src/unique.ts appearanceKey). 옷 종류·눈·볼터치가 기본값이면 기본 6가지만 쓴다
-const lookKey = (a) => `${a.skin}-${a.hair}-${a.hairStyle}-${a.top}-${a.bottom}-${a.shoes}`;
+// looks/{key} 는 서버와 똑같은 shared/src/unique.ts appearanceKey 로 계산한다 (옷 종류·눈 등이 늘어도 따로 맞출 필요 없게 그 파일을 묶어서 불러온다)
+const { buildSync } = await import('esbuild');
+const sharedOut = join(tmpdir(), `doit-smoke-shared-${process.pid}.mjs`);
+buildSync({ entryPoints: [new URL('../shared/src/index.ts', import.meta.url).pathname], bundle: true, format: 'esm', platform: 'node', outfile: sharedOut, logLevel: 'warning' });
+const { appearanceKey: lookKey } = await import(sharedOut);
 const STYLES = ['short', 'long', 'spiky', 'bob'];
 /** 아직 아무도 안 쓰는 외형 */
 async function freeLook() {
