@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import Phaser from 'phaser';
-import { DEFAULT_APPEARANCE, DEFAULT_DESK, type ActState, type Appearance, type Desk, type Equipped } from '@doit/shared';
+import { DEFAULT_APPEARANCE, DEFAULT_DESK, type ActState, type Appearance, type Desk, type Equipped, type NameTag } from '@doit/shared';
 import type { Facing, Pose } from '../game/avatar/model';
 import type { Bubble } from '../multiplayer/presence';
 
@@ -8,9 +8,11 @@ interface GameState {
   /** React → 씬 */
   appearance: Appearance;
   equipped: Equipped;
-  /** 앉으면 책상에 놓이는 노트북·음료 */
+  /** 앉으면 책상에 놓이는 노트북·음료·소품 (+ 효과 중인 카페 메뉴) */
   desk: Desk;
   name: string;
+  /** 이름 색·이름표 테두리·칭호 */
+  tag: NameTag;
   /** 지금 있는 곳 (0: 광장, 1: 우리 반 카페 1층, 2: 라운지, 3: 회의룸) */
   floor: 0 | 1 | 2 | 3;
   /** 계단으로 막 올라왔/내려왔으면 계단 입구에서, 문으로 드나들었으면 문 앞에서 시작 */
@@ -46,6 +48,7 @@ export const useGameStore = create<GameState>(() => ({
   equipped: {},
   desk: DEFAULT_DESK,
   name: '',
+  tag: {},
   // 들어오면 모두 광장에서 시작한다
   floor: 0,
   arrivedVia: null,

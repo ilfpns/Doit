@@ -1,34 +1,44 @@
 /**
- * 앉으면 책상에 생기는 소품: 노트북 7종, 음료 7종.
+ * 앉으면 책상에 생기는 소품: 노트북 7종, 음료 7종, 꾸미기 소품 8종, 카페에서 주문한 메뉴.
  * Phaser 없이 폴리곤만 만든다 (게임 화면과 React 미리보기가 같이 쓴다).
  */
-import type { DrinkId, LaptopId } from '@doit/shared';
+import { MENU_BY_ID, type DecoId, type DrinkId, type LaptopId, type MenuId } from '@doit/shared';
 import { boxPolys, shade, type Poly, type Pt } from '../voxel';
 import type { Facing } from './types';
 
 const P = (x: number, y: number, z = 0): Pt => [x - y, (x + y) / 2 - z];
 
-/** 책상 칸 안 배치 (칸 왼쪽 위 모서리 기준). lap: 본체 [x, y, 가로, 세로], lid: 화면 덮개, cup: 음료 자리 */
+/**
+ * 책상 칸 안 배치 (칸 왼쪽 위 모서리 기준). lap: 본체 [x, y, 가로, 세로], lid: 화면 덮개, cup: 음료 자리,
+ * deco: 꾸미기 소품 자리 (6 x 6). decoBack 이면 노트북보다 먼저 그린다 (카메라에서 먼 구석)
+ */
 export interface DeskLayout {
   lap: [number, number, number, number];
   lid: [number, number, number, number];
   cup: [number, number];
+  deco: [number, number];
+  decoBack?: boolean;
 }
 
-/** 자리 쪽 가장자리에 놓는다. nr 은 왼쪽 절반, nc 는 위쪽 절반 (같은 테이블을 두 사람이 쓸 수 있게) */
+/**
+ * 자리 쪽 가장자리에 놓는다. nr 은 왼쪽 절반, nc 는 위쪽 절반 (같은 테이블을 두 사람이 쓸 수 있게).
+ * 소품은 노트북 덮개에 가리지 않는 빈 구석: 같은 테이블의 nr·nc 는 서로 반대 구석
+ */
 export const DESK_LAYOUT: Record<Facing, DeskLayout> = {
-  pr: { lap: [9, 2, 14, 10], lid: [9, 11, 14, 1], cup: [25, 4] },
-  nr: { lap: [0, 20, 14, 10], lid: [0, 19, 14, 1], cup: [17, 24] },
-  nc: { lap: [20, 0, 10, 14], lid: [19, 0, 1, 14], cup: [24, 17] },
-  pc: { lap: [2, 9, 10, 14], lid: [11, 9, 1, 14], cup: [4, 25] },
+  pr: { lap: [9, 2, 14, 10], lid: [9, 11, 14, 1], cup: [25, 4], deco: [2, 17] },
+  nr: { lap: [0, 20, 14, 10], lid: [0, 19, 14, 1], cup: [17, 24], deco: [24, 24] },
+  nc: { lap: [20, 0, 10, 14], lid: [19, 0, 1, 14], cup: [24, 17], deco: [1, 1], decoBack: true },
+  pc: { lap: [2, 9, 10, 14], lid: [11, 9, 1, 14], cup: [4, 25], deco: [17, 2] },
 };
 
-/** 배치를 x 쪽으로 k 만큼 민다 (창가 바처럼 상판이 좁은 곳) */
+/** 배치를 x 쪽으로 k 만큼 민다 (창가 바처럼 상판이 좁은 곳). 소품은 상판 밖으로 나가지 않게 */
 export function shiftLayout(l: DeskLayout, k: number): DeskLayout {
   return {
     lap: [l.lap[0] + k, l.lap[1], l.lap[2], l.lap[3]],
     lid: [l.lid[0] + k, l.lid[1], l.lid[2], l.lid[3]],
     cup: [l.cup[0] + k, l.cup[1]],
+    deco: [Math.max(1, Math.min(20, l.deco[0] + k)), l.deco[1]],
+    decoBack: l.decoBack,
   };
 }
 
@@ -311,6 +321,174 @@ export function drinkPolys(kind: DrinkId, x: number, y: number, z: number): Poly
     default:
       return clearCup(x, y, z, 4.5, 8, [[6.5, 0x3a2216]], { ice: true, straw: { color: 0x2a2a2e, size: 0.8 } });
   }
+}
+
+/** 접시 위 디저트 (컵 자리에 놓인다) */
+function dessertPolys(kind: MenuId, x: number, y: number, z: number): Poly[] {
+  const out: Poly[] = [...boxPolys(x - 0.5, y - 0.5, z, 5.4, 5.4, 0.5, 0xf3efe8)];
+  const t = z + 0.5;
+  if (kind === 'croissant') {
+    // 가운데가 통통한 초승달: 세 토막
+    out.push(...boxPolys(x + 0.2, y + 1.6, t, 1.4, 1.8, 1.2, 0xc9873e));
+    out.push(...boxPolys(x + 1.5, y + 1.0, t, 1.9, 2.8, 1.9, 0xe2a95a));
+    out.push(...boxPolys(x + 1.9, y + 1.4, t + 1.9, 1.1, 2, 0.35, 0xf0c47e));
+    out.push(...boxPolys(x + 3.3, y + 1.6, t, 1.4, 1.8, 1.2, 0xc9873e));
+    return out;
+  }
+  // 치즈케이크: 크러스트 + 케이크 + 베리 소스 + 딸기
+  out.push(...boxPolys(x + 0.6, y + 0.8, t, 3.4, 2.8, 0.6, 0xb7803f));
+  out.push(...boxPolys(x + 0.6, y + 0.8, t + 0.6, 3.4, 2.8, 2, 0xf7e7b0));
+  out.push(...boxPolys(x + 0.6, y + 0.8, t + 2.6, 3.4, 2.8, 0.4, 0xc9283c));
+  out.push(...boxPolys(x + 1.8, y + 1.7, t + 3, 1.2, 1.2, 1.1, 0xe0303f));
+  out.push(...boxPolys(x + 2.1, y + 2, t + 4.1, 0.6, 0.6, 0.35, 0x4f9a3a));
+  return out;
+}
+
+/** 카페에서 주문한 메뉴: 음료면 그 컵, 디저트면 접시 */
+export function treatPolys(kind: MenuId, x: number, y: number, z: number): Poly[] {
+  const drink = MENU_BY_ID[kind]?.drink;
+  return drink ? drinkPolys(drink, x, y, z) : dessertPolys(kind, x, y, z);
+}
+
+/** 세운 판의 보이는 넓은 면 위 사각형 (alongX: +y 면, 아니면 +x 면). a 는 판 가로 방향, h 는 높이 */
+function standFace(alongX: boolean, bx: number, by: number, w: number, d: number, z: number) {
+  return (a0: number, a1: number, h0: number, h1: number, color: number): Poly =>
+    alongX
+      ? { color, pts: [P(bx + a0, by + d + 0.05, z + h0), P(bx + a1, by + d + 0.05, z + h0), P(bx + a1, by + d + 0.05, z + h1), P(bx + a0, by + d + 0.05, z + h1)] }
+      : { color, pts: [P(bx + w + 0.05, by + a0, z + h0), P(bx + w + 0.05, by + a1, z + h0), P(bx + w + 0.05, by + a1, z + h1), P(bx + w + 0.05, by + a0, z + h1)] };
+}
+
+/**
+ * 꾸미기 소품. (x, y) 는 소품 자리(6 x 6) 모서리, z 는 책상 높이.
+ * facing 은 자리 방향: 달력·모니터·키보드처럼 방향이 있는 것은 앉은 사람 쪽으로 놓는다
+ */
+export function decoPolys(kind: DecoId, x: number, y: number, z: number, facing: Facing): Poly[] {
+  const out: Poly[] = [];
+  const alongX = facing === 'pr' || facing === 'nr';
+  switch (kind) {
+    case 'plant': {
+      out.push(...boxPolys(x + 1.4, y + 1.4, z, 3.2, 3.2, 3, 0xc8673f));
+      out.push(...boxPolys(x + 1.2, y + 1.2, z + 3, 3.6, 3.6, 0.6, 0xd8784e));
+      out.push(...boxPolys(x + 2, y + 2, z + 3.6, 2, 2, 2.6, 0x4f9a4a));
+      out.push(...boxPolys(x + 0.9, y + 2.4, z + 4.4, 1.6, 1.4, 1.8, 0x5fb05a));
+      out.push(...boxPolys(x + 3.4, y + 1.2, z + 4.8, 1.5, 1.5, 2, 0x3f8a3f));
+      out.push(...boxPolys(x + 2.4, y + 2.6, z + 6.2, 1.3, 1.3, 1.6, 0x74c46c));
+      return out;
+    }
+    case 'calendar': {
+      // 세운 달력: 흰 몸통 + 빨간 머리 + 날짜 칸
+      const w = alongX ? 5 : 1.6;
+      const d = alongX ? 1.6 : 5;
+      const bx = x + (alongX ? 0.5 : 2.2);
+      const by = y + (alongX ? 2.2 : 0.5);
+      out.push(...boxPolys(bx, by, z, w, d, 4, 0xf4f0e6));
+      out.push(...boxPolys(bx, by, z + 4, w, d, 1, 0xd8433a));
+      const face = standFace(alongX, bx, by, w, d, z);
+      for (let i = 0; i < 3; i++)
+        for (let j = 0; j < 2; j++) {
+          const a = 0.7 + i * 1.3;
+          const h = 0.8 + j * 1.5;
+          out.push(face(a, a + 0.8, h, h + 0.8, i === 1 && j === 1 ? 0xd8433a : 0x6b6460));
+        }
+      return out;
+    }
+    case 'books': {
+      out.push(...boxPolys(x + 0.4, y + 1, z, 5.2, 3.8, 1.3, 0x3f6fd8));
+      out.push(...boxPolys(x + 0.9, y + 1.3, z + 1.3, 4.6, 3.3, 1.1, 0xd8433a));
+      out.push(...boxPolys(x + 0.5, y + 1.1, z + 2.4, 4.9, 3.6, 1.2, 0x46b07a));
+      out.push(...boxPolys(x + 1.2, y + 1.5, z + 3.6, 4, 3, 0.9, 0xf0c83a));
+      return out;
+    }
+    case 'lamp': {
+      // 책상에 번진 따뜻한 불빛 → 받침 → 기둥 → 갓 → 갓 아래 빛
+      const cx = x + 3;
+      const cy = y + 3;
+      const r = 5.5;
+      const L = 0xffe2a0;
+      out.push({ color: L, colors: [L, L, L, L], alpha: [0, 0.2, 0, 0.2], pts: [P(cx - r, cy - r, z), P(cx + r, cy - r, z), P(cx + r, cy + r, z), P(cx - r, cy + r, z)] });
+      out.push(...boxPolys(x + 1, y + 1, z, 4, 4, 0.8, 0x2f2f38));
+      out.push(...boxPolys(x + 2.5, y + 2.5, z + 0.8, 1, 1, 8.4, 0x484852));
+      out.push(...boxPolys(x + 1.2, y + 1.2, z + 9.2, 3.6, 3.6, 2.6, 0xf0c83a));
+      out.push(...boxPolys(x + 1.7, y + 1.7, z + 11.8, 2.6, 2.6, 0.6, 0xf6d860));
+      out.push({ color: 0xfff6cc, alpha: 0.9, pts: [P(x + 1.3, y + 4.8, z + 9.2), P(x + 4.8, y + 4.8, z + 9.2), P(x + 4.8, y + 4.8, z + 9.8), P(x + 1.3, y + 4.8, z + 9.8)] });
+      return out;
+    }
+    case 'figure': {
+      out.push(...boxPolys(x + 1.4, y + 1.4, z, 3.2, 3.2, 0.7, 0x2a2a2e));
+      out.push(...boxPolys(x + 2.1, y + 2.2, z + 0.7, 0.8, 1.6, 1.8, 0x3f6fd8));
+      out.push(...boxPolys(x + 3.1, y + 2.2, z + 0.7, 0.8, 1.6, 1.8, 0x3f6fd8));
+      out.push(...boxPolys(x + 2, y + 2.1, z + 2.5, 2, 1.8, 2, 0xd8433a));
+      out.push(...boxPolys(x + 1.4, y + 2.5, z + 3.2, 0.6, 1, 1.4, 0xf6d2b0));
+      out.push(...boxPolys(x + 4, y + 2.5, z + 3.2, 0.6, 1, 1.4, 0xf6d2b0));
+      out.push(...boxPolys(x + 1.8, y + 1.8, z + 4.5, 2.4, 2.4, 2.3, 0xf6d2b0));
+      out.push(...boxPolys(x + 1.7, y + 1.7, z + 5.6, 0.7, 2.6, 1.1, 0x2a2321));
+      out.push(...boxPolys(x + 1.7, y + 1.7, z + 6.7, 2.6, 2.6, 0.9, 0x2a2321));
+      return out;
+    }
+    case 'catDoll': {
+      const fur = 0xf2a65a;
+      const dark = 0xc8763a;
+      out.push(...boxPolys(x + 4.6, y + 3, z + 0.6, 0.9, 0.9, 3, dark)); // 꼬리
+      out.push(...boxPolys(x + 1, y + 1.4, z, 3.8, 3.2, 2.6, fur));
+      out.push(...boxPolys(x + 1.4, y + 1.6, z + 2.6, 3, 2.8, 2.6, fur));
+      out.push(...boxPolys(x + 1.5, y + 1.8, z + 5.2, 0.9, 0.9, 1, dark));
+      out.push(...boxPolys(x + 3.4, y + 1.8, z + 5.2, 0.9, 0.9, 1, dark));
+      // 눈·코 (카메라 쪽 면에)
+      const fy = y + 1.6 + 2.8 + 0.05;
+      for (const ex of [x + 2, x + 3.4]) out.push({ color: 0x2a1a14, pts: [P(ex, fy, z + 3.8), P(ex + 0.6, fy, z + 3.8), P(ex + 0.6, fy, z + 4.5), P(ex, fy, z + 4.5)] });
+      out.push({ color: 0xe86a8a, pts: [P(x + 2.7, fy, z + 3.2), P(x + 3.1, fy, z + 3.2), P(x + 3.1, fy, z + 3.6), P(x + 2.7, fy, z + 3.6)] });
+      return out;
+    }
+    case 'rgbKeyboard': {
+      const w = alongX ? 6 : 2.6;
+      const d = alongX ? 2.6 : 6;
+      const bx = x + (alongX ? 0 : 1.6);
+      const by = y + (alongX ? 1.6 : 0);
+      out.push(...boxPolys(bx, by, z, w, d, 0.9, 0x1d1d23));
+      const n = RGB.length;
+      const len = (alongX ? w : d) - 0.6;
+      const t = z + 0.9;
+      for (let i = 0; i < n; i++) {
+        const a0 = 0.3 + (len * i) / n;
+        const a1 = 0.3 + (len * (i + 1)) / n;
+        out.push(
+          alongX
+            ? { color: RGB[i]!, alpha: 0.85, pts: [P(bx + a0, by + 0.3, t), P(bx + a1, by + 0.3, t), P(bx + a1, by + d - 0.3, t), P(bx + a0, by + d - 0.3, t)] }
+            : { color: RGB[i]!, alpha: 0.85, pts: [P(bx + 0.3, by + a0, t), P(bx + w - 0.3, by + a0, t), P(bx + w - 0.3, by + a1, t), P(bx + 0.3, by + a1, t)] },
+        );
+      }
+      return out;
+    }
+    case 'monitor':
+    default: {
+      // 받침 → 목 → 패널. 앉은 사람 쪽 면이 카메라에서 보이면(nr·nc) 켜진 화면, 아니면 뒷면
+      out.push(...boxPolys(x + 1.5, y + 1.5, z, 3, 3, 0.5, 0x2f2f38));
+      out.push(...boxPolys(x + 2.6, y + 2.6, z + 0.5, 0.8, 0.8, 3.2, 0x3a3a44));
+      const pw = alongX ? 8 : 1;
+      const pd = alongX ? 1 : 8;
+      const px = x + (alongX ? -1 : 2.5);
+      const py = y + (alongX ? 2.5 : -1);
+      const pz = z + 3.4;
+      const ph = 6;
+      out.push(...boxPolys(px, py, pz, pw, pd, ph, 0x22232a));
+      const face = standFace(alongX, px, py, pw, pd, pz);
+      if (facing === 'nr' || facing === 'nc') {
+        out.push(face(0.5, 7.5, 0.5, ph - 0.5, 0x9fc4ee));
+        out.push(face(1.2, 4.5, ph - 1.6, ph - 1.1, 0x5d86c0));
+        out.push(face(1.2, 5.8, ph - 2.6, ph - 2.1, 0x7fa6d8));
+        out.push(face(1.2, 3.6, ph - 3.6, ph - 3.1, 0x5d86c0));
+      } else out.push(face(3.4, 4.6, ph * 0.45, ph * 0.45 + 1.2, 0x3a3b44));
+      return out;
+    }
+  }
+}
+
+export function decoPreviewPolys(kind: DecoId): Poly[] {
+  return decoPolys(kind, 0, 0, 0, 'nr');
+}
+
+export function treatPreviewPolys(kind: MenuId): Poly[] {
+  return treatPolys(kind, 0, 0, 0);
 }
 
 /** 고르기 화면 미리보기: 화면이 보이는 방향(nr)으로 */

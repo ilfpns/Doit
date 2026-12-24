@@ -124,3 +124,13 @@ export function normalizeAppearance(a: Partial<Appearance> | null | undefined): 
     blush: a?.blush === true,
   };
 }
+
+/** 처음 만들 때는 무료, 그 뒤로 외형을 바꿀 때마다 드는 코인 (이름 바꾸기는 무료) */
+export const APPEARANCE_CHANGE_COST = 20;
+
+/** 두 외형이 같은지 (빠진 항목은 기본값으로 채워서 비교) */
+export function sameAppearance(a: Partial<Appearance> | null | undefined, b: Partial<Appearance> | null | undefined): boolean {
+  const x = normalizeAppearance(a);
+  const y = normalizeAppearance(b);
+  return (Object.keys(x) as (keyof Appearance)[]).every((k) => x[k] === y[k]);
+}

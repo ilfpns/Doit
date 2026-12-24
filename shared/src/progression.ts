@@ -1,4 +1,5 @@
 import { CATEGORIES, STATS, type Category, type Stat } from './subjects';
+import { CAFE_BUFF_CAP } from './cafeMenu';
 
 /** 레벨 lv → lv+1 에 필요한 XP. 1분 공부 = 1 XP 기준. */
 export function xpToNext(lv: number): number {
@@ -73,13 +74,16 @@ export interface XpBonuses {
   groupSize: number;
   /** 장비 버프 합 (M5) */
   itemBuff?: number;
+  /** 카페 메뉴 버프 (효과 중일 때만, cafeBuffAt) */
+  cafeBuff?: number;
 }
 
-export function xpMultiplier({ focusStat, groupSize, itemBuff = 0 }: XpBonuses): number {
+export function xpMultiplier({ focusStat, groupSize, itemBuff = 0, cafeBuff = 0 }: XpBonuses): number {
   const focus = Math.min(focusStat * FOCUS_BONUS_PER_POINT, FOCUS_BONUS_CAP);
   const item = Math.min(itemBuff, ITEM_BUFF_CAP);
+  const cafe = Math.min(Math.max(0, cafeBuff), CAFE_BUFF_CAP);
   const group = groupSize >= GROUP_BONUS_MIN_PEOPLE ? GROUP_BONUS_MULTIPLIER : 1;
-  return (1 + focus + item) * group;
+  return (1 + focus + item + cafe) * group;
 }
 
 export interface StudyGain {

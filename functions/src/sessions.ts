@@ -9,6 +9,7 @@ import {
   STALE_SESSION_SEC,
   advanceRun,
   applyStudy,
+  cafeBuffAt,
   itemBuff,
   type Equipped,
   computeCredit,
@@ -71,7 +72,7 @@ async function settle(tx: Transaction, id: string, uid: string, nowMs: number, g
   if (!s || s.uid !== uid) throw new HttpsError('not-found', '세션을 찾을 수 없어요.');
 
   const userRef = db().doc(`users/${uid}`);
-  const progress = (await tx.get(userRef)).data() as Progress & { equipped?: Equipped; run?: WorkRun };
+  const progress = (await tx.get(userRef)).data() as Progress & { equipped?: Equipped; run?: WorkRun; cafeBuff?: unknown };
   const dateKey = dateKeyKST(nowMs);
   const daily = await tx.get(dailyRef(uid, dateKey));
   const dailyUsedSec = (daily.get('totalSec') as number | undefined) ?? 0;
@@ -94,7 +95,8 @@ async function settle(tx: Transaction, id: string, uid: string, nowMs: number, g
     creditSec,
     category: s.category,
     dateKey,
-    bonuses: { focusStat: totalStat('focus', progress), groupSize, itemBuff: itemBuff(progress.equipped) },
+    // 카페 메뉴 보너스는 지금 효과 중일 때만 (orderMenu)
+    bonuses: { focusStat: totalStat('focus', progress), groupSize, itemBuff: itemBuff(progress.equipped), cafeBuff: cafeBuffAt(progress.cafeBuff, nowMs) },
   });
 
   // 연속 3시간마다 스탯 포인트 1 (쉬는 시간 30분까지는 연속으로 침)

@@ -7,7 +7,7 @@ import { createRainWindows } from './rainWindow';
 import { GlowLayer } from './glow';
 import { createNeonSign } from './neonSign';
 import { FACING_DELTA } from './types';
-import { DESK_LAYOUT, drinkPolys, laptopPolys, shiftLayout } from './deskItems';
+import { DESK_LAYOUT, decoPolys, drinkPolys, laptopPolys, shiftLayout, treatPolys } from './deskItems';
 import { DEFAULT_DESK, type Desk } from '@doit/shared';
 import { turntablePolys } from '../Turntable';
 import type { Facing, Seat } from './types';
@@ -1354,7 +1354,7 @@ function deskTop(map: CafeMap, col: number, row: number): number {
   }
 }
 
-/** 앉으면 책상에 생기는 소품: 그 사람이 고른 노트북과 음료 */
+/** 앉으면 책상에 생기는 소품: 그 사람이 고른 노트북·음료(주문한 메뉴)·꾸미기 소품 */
 export function seatItemPolys(
   map: CafeMap,
   seat: { col: number; row: number; facing: keyof typeof FACING_DELTA },
@@ -1373,9 +1373,14 @@ export function seatItemPolys(
   // 창가 바는 상판이 칸보다 좁아서(26) 자리 쪽으로 붙이면 소품이 상판 밖으로 나간다 → 안쪽으로 당긴다
   const host = map.furniture.find((f) => col >= f.col && col < f.col + f.w && row >= f.row && row < f.row + f.d);
   if (host?.kind === 'bar' && seat.facing === 'nc') l = shiftLayout(l, -6);
+  // 꾸미기 소품: 먼 구석이면 노트북보다 먼저, 아니면 나중에 (앞에 있는 것이 덮게)
+  const deco = desk.deco ? decoPolys(desk.deco, x + l.deco[0], y + l.deco[1], z, seat.facing) : [];
   const p: Poly[] = [
+    ...(l.decoBack ? deco : []),
     ...laptopPolys(desk.laptop, x, y, z, l, seat.facing, working),
-    ...drinkPolys(desk.drink, x + l.cup[0], y + l.cup[1], z),
+    // 카페에서 주문한 메뉴가 효과 중이면 음료 자리에 대신 놓인다
+    ...(desk.treat ? treatPolys(desk.treat, x + l.cup[0], y + l.cup[1], z) : drinkPolys(desk.drink, x + l.cup[0], y + l.cup[1], z)),
+    ...(l.decoBack ? [] : deco),
   ];
   return { polys: liftPolys(p, floorZ), depthCol: col + 0.5, depthRow: row + 0.5, depthBias: floorZ * 2 };
 }

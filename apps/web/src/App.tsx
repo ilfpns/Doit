@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { isCafeId, normalizeAppearance, normalizeDesk } from '@doit/shared';
+import { activeCafeBuff, isCafeId, normalizeAppearance, normalizeDesk, normalizeTag } from '@doit/shared';
 import { PhaserGame } from './game/PhaserGame';
 import { isWorkFloor } from './game/world/cafe';
 import { useAuthBootstrap } from './hooks/useAuthBootstrap';
@@ -28,7 +28,8 @@ import { ChatBox } from './ui/hud/ChatBox';
 import { ActPicker } from './ui/hud/ActPicker';
 import { TravelOverlay, WorldPicker } from './ui/hud/WorldPicker';
 import { SidePanel } from './ui/hud/SidePanel';
-import { PlayerPlate } from './ui/hud/PlayerPlate';
+import { CafeBuffChip, PlayerPlate } from './ui/hud/PlayerPlate';
+import { CafeMenu } from './ui/hud/CafeMenu';
 import { MusicBar, MusicRequestPanel, useOpenMusicEvent } from './ui/hud/MusicBar';
 import { Button } from './ui/kit';
 import { LoginScreen } from './ui/screens/LoginScreen';
@@ -81,8 +82,29 @@ function useSyncGame() {
   const profile = useAuthStore((s) => s.profile);
   const status = useStudyStore((s) => s.session?.status);
   useEffect(() => {
-    if (profile) useGameStore.setState({ appearance: normalizeAppearance(profile.appearance), name: profile.name, equipped: profile.equipped ?? {}, desk: normalizeDesk(profile.desk) });
-  }, [profile?.appearance, profile?.name, JSON.stringify(profile?.equipped ?? {}), profile?.desk?.laptop, profile?.desk?.drink]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (profile) useGameStore.setState({ appearance: normalizeAppearance(profile.appearance), name: profile.name, equipped: profile.equipped ?? {} });
+  }, [profile?.appearance, profile?.name, JSON.stringify(profile?.equipped ?? {})]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 이름표: 산 것 중 고른 것만
+  const tagKey = JSON.stringify(profile?.tag ?? {});
+  useEffect(() => {
+    if (profile) useGameStore.setState({ tag: normalizeTag(profile.tag, profile.tagOwned ?? []) });
+  }, [tagKey, profile?.tagOwned?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 책상: 저장된 노트북·음료·소품 + 카페 메뉴 효과가 남아 있는 동안은 주문한 메뉴가 음료 자리에 (끝나면 타이머로 치운다)
+  const buffUntil = profile?.cafeBuff?.until ?? 0;
+  const buffItem = profile?.cafeBuff?.itemId;
+  useEffect(() => {
+    if (!profile) return;
+    const apply = () => {
+      const buff = activeCafeBuff(profile.cafeBuff, Date.now());
+      const d = normalizeDesk(profile.desk);
+      useGameStore.setState({ desk: buff ? { ...d, treat: buff.itemId } : d });
+    };
+    apply();
+    const left = buffUntil - Date.now();
+    if (left <= 0) return;
+    const t = setTimeout(apply, Math.min(left + 500, 2 ** 31 - 1));
+    return () => clearTimeout(t);
+  }, [profile?.desk?.laptop, profile?.desk?.drink, profile?.desk?.deco, buffUntil, buffItem]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     useGameStore.setState({ locked: status === 'active' });
   }, [status]);
@@ -208,6 +230,9 @@ function MainScreen() {
       <div className="pointer-events-none absolute inset-0">
         <div className="absolute top-3 left-3 sm:top-4 sm:left-4">
           <PlayerPlate onOpen={() => setCharOpen(true)} />
+          <div>
+            <CafeBuffChip />
+          </div>
 
         </div>
         <div className="absolute top-3 right-3 sm:top-4 sm:right-4">
@@ -233,6 +258,7 @@ function MainScreen() {
         </div>
         <Banners />
         <FocusCheckModal />
+        <CafeMenu />
         {charOpen && <CharacterWindow onClose={() => setCharOpen(false)} />}
         {shopOpen && <ShopWindow onClose={() => setShopOpen(false)} />}
         {statsOpen && <StatsWindow onClose={() => setStatsOpen(false)} />}

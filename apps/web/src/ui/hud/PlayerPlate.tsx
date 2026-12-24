@@ -1,4 +1,5 @@
-import { levelFromXp, normalizeAppearance } from '@doit/shared';
+import { useEffect, useState } from 'react';
+import { MENU_BY_ID, activeCafeBuff, levelFromXp, normalizeAppearance } from '@doit/shared';
 import { useAuthStore } from '../../stores/auth';
 import { AvatarCanvas } from '../AvatarCanvas';
 import { Icon } from '../Icon';
@@ -38,5 +39,29 @@ export function PlayerPlate({ onOpen }: { onOpen: () => void }) {
         </div>
       </div>
     </button>
+  );
+}
+
+/** 카페 메뉴 효과가 남아 있으면 프로필 카드 아래에 작게: 컵 + "XP +5% 23분" (20초마다만 다시 그림) */
+export function CafeBuffChip() {
+  const buff = useAuthStore((s) => s.profile?.cafeBuff);
+  const [now, setNow] = useState(Date.now());
+  const until = buff?.until ?? 0;
+  useEffect(() => {
+    setNow(Date.now());
+    if (until <= Date.now()) return;
+    const t = setInterval(() => setNow(Date.now()), 20_000);
+    return () => clearInterval(t);
+  }, [until]);
+  const cur = activeCafeBuff(buff, now);
+  if (!cur) return null;
+  const item = MENU_BY_ID[cur.itemId]!;
+  const min = Math.max(1, Math.ceil((cur.until - now) / 60_000));
+  return (
+    <div className="panel mt-1.5 inline-flex items-center gap-1.5 px-2 py-1 text-[11px] text-muted" title={`${item.label} 효과 중`}>
+      <Icon name="coffee" size={13} className="text-accent-soft" />
+      <span className="text-ok">XP +{Math.round(item.buff * 100)}%</span>
+      <span className="tabular-nums text-dim">{min}분</span>
+    </div>
   );
 }

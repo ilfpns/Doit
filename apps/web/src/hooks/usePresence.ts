@@ -159,6 +159,7 @@ export function usePresence(emote: PresenceState['emote']) {
         appearance: g.appearance,
         equipped: g.equipped,
         desk: g.desk,
+        tag: g.tag,
         classId: classId ?? undefined,
         col: Math.round(g.pos.col * 100) / 100,
         row: Math.round(g.pos.row * 100) / 100,
@@ -202,7 +203,7 @@ export function usePresence(emote: PresenceState['emote']) {
     };
 
     // 광장에서 탭을 닫을 때 우리 반 카페에 남길 모습 (이름·외형 등 전부 + 2층에서 잠)
-    const homeKey = (g: ReturnType<typeof useGameStore.getState>) => JSON.stringify([g.name, g.appearance, g.equipped, g.desk]);
+    const homeKey = (g: ReturnType<typeof useGameStore.getState>) => JSON.stringify([g.name, g.appearance, g.equipped, g.desk, g.tag]);
     let armedKey = '';
     let alive = true;
     const armHome = () => {
@@ -234,7 +235,7 @@ export function usePresence(emote: PresenceState['emote']) {
     const offGame = useGameStore.subscribe((g, prev) => {
       schedule();
       // 광장에 있는 동안 이름·외형·장비·책상이 바뀌면 카페에 남길 모습도 다시 건다 (드물다)
-      if (home && (g.name !== prev.name || g.appearance !== prev.appearance || g.equipped !== prev.equipped || g.desk !== prev.desk) && homeKey(g) !== armedKey) armHome();
+      if (home && (g.name !== prev.name || g.appearance !== prev.appearance || g.equipped !== prev.equipped || g.desk !== prev.desk || g.tag !== prev.tag) && homeKey(g) !== armedKey) armHome();
     });
     const offStudy = useStudyStore.subscribe(schedule);
     // 같은 계정의 다른 탭이 닫히면 그 탭이 남긴 "자러 감"을 덮어쓴다 (서버가 끊김을 처리하는 시점이 조금 늦을 수 있어 몇 번)
