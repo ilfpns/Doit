@@ -177,7 +177,50 @@ function drawCafe(scene: Phaser.Scene, map: CafeMap, has: Set<UpgradeId>, short:
       }
     }
   }
+  // 반 가랜드: 오른쪽 벽(진열장~카운터 위)을 가로지르는 삼각 깃발 줄
+  if (has.has('garland')) {
+    const x0 = 2 * U;
+    const x1 = 8.8 * U;
+    const z = 162;
+    const cols = [0xef6a6a, 0xf2b84a, 0x6ac46a, 0x5aa0e6, 0xb57ad0];
+    wall.push(onWallR(x0, x1, z, z + 0.9, 0x3a2a1e, 0.55)); // 줄
+    const n = Math.floor((x1 - x0) / 9);
+    for (let i = 0; i < n; i++) {
+      const ax = x0 + i * 9 + 1.5;
+      const bx = ax + 6;
+      wall.push({ color: cols[i % cols.length]!, pts: [P(ax, 0.55, z), P(bx, 0.55, z), P((ax + bx) / 2, 0.55, z - 8)] });
+    }
+  }
+
+  // 우승 트로피 선반: 진열장과 카운터 사이 벽에 떠 있는 선반 + 금 트로피 셋
+  if (has.has('trophyShelf')) {
+    const x0 = 6.4 * U;
+    const x1 = 8.8 * U;
+    const z = 92;
+    wall.push(onWallR(x0 - 1, x1 + 1, z - 2, z, 0x2a1d12, 0.5)); // 선반 그늘
+    wall.push(onWallR(x0 - 1, x1 + 1, z, z + 2.5, 0x6e4a30, 0.56)); // 선반판
+    for (let i = 0; i < 3; i++) {
+      const cx = x0 + 9 + i * ((x1 - x0 - 18) / 2);
+      wall.push(onWallR(cx - 4, cx + 4, z + 2.5, z + 3.5, 0xb07e2a, 0.57)); // 받침
+      wall.push(onWallR(cx - 3, cx + 3, z + 3.5, z + 9, GOLD, 0.57)); // 컵
+      wall.push(onWallR(cx - 5, cx - 4, z + 5, z + 7.5, GOLD, 0.57)); // 손잡이
+      wall.push(onWallR(cx + 4, cx + 5, z + 5, z + 7.5, GOLD, 0.57));
+    }
+    const [gx, gy] = P((x0 + x1) / 2, 3, z + 6);
+    glow.fillStyle(0xffe0a0, 0.1).fillEllipse(gx, gy, 90, 30);
+  }
+
   if (wall.length) fillPolys(scene.add.graphics().setDepth(WALL_DEPTH), wall);
+
+  // 반 네온 사인: 벽에 걸린 "열공중" 네온 불빛
+  if (has.has('neonSign')) {
+    const cx = 7.6 * U;
+    const cz = 66;
+    const [tx, ty] = P(cx, 0.7, cz);
+    scene.add.image(tx, ty, wallText(scene, '열공중', '#8af0ff')).setOrigin(0.5).setScale(1 / TEXT_RES).setDepth(WALL_DEPTH + 1);
+    const [gx, gy] = P(cx, 4, cz);
+    glow.fillStyle(0x7fe0ff, 0.2).fillEllipse(gx, gy, 96, 40);
+  }
 
   // 바닥 러그 교체: 큰 테이블 아래 무늬 러그 (원래 러그 위, 그림자 아래)
   if (has.has('rug')) {

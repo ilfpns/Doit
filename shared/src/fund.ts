@@ -10,7 +10,7 @@
 export const FUND_MIN = 10;
 export const FUND_MAX = 1000;
 
-export type UpgradeId = 'plants' | 'rug' | 'catTower' | 'stringLights' | 'goldPlaque';
+export type UpgradeId = 'plants' | 'rug' | 'catTower' | 'stringLights' | 'goldPlaque' | 'garland' | 'trophyShelf' | 'neonSign';
 
 export interface UpgradeDef {
   id: UpgradeId;
@@ -27,6 +27,9 @@ export const CLASS_UPGRADES: readonly UpgradeDef[] = [
   { id: 'catTower', name: '고양이 캣타워', desc: '치즈가 좋아하는 3단 캣타워', cost: 480 },
   { id: 'stringLights', name: '창가 꼬마전구', desc: '창문 위로 늘어진 전구 줄', cost: 720 },
   { id: 'goldPlaque', name: '금색 반 현판', desc: '카페 벽과 광장 간판이 금빛으로', cost: 1200 },
+  { id: 'garland', name: '반 가랜드', desc: '벽을 가로지르는 삼각 깃발 줄', cost: 1600 },
+  { id: 'trophyShelf', name: '우승 트로피 선반', desc: '우리 반 금 트로피 진열 선반', cost: 2200 },
+  { id: 'neonSign', name: '반 네온 사인', desc: '벽에 걸린 "열공중" 네온 불빛', cost: 3000 },
 ];
 
 export const UPGRADE_BY_ID: Record<UpgradeId, UpgradeDef> = Object.fromEntries(CLASS_UPGRADES.map((u) => [u.id, u])) as Record<UpgradeId, UpgradeDef>;

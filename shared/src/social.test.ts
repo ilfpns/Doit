@@ -38,7 +38,8 @@ describe('반 공동 기금', () => {
   it('다음 목표와 남은 코인', () => {
     expect(nextUpgrade(0)).toMatchObject({ upgrade: { id: 'plants' }, prev: 0, left: 180 });
     expect(nextUpgrade(270)).toMatchObject({ upgrade: { id: 'rug' }, prev: 180, left: 30 });
-    expect(nextUpgrade(1200)).toBeNull();
+    expect(nextUpgrade(1200)).toMatchObject({ upgrade: { id: 'garland' }, prev: 1200, left: 400 });
+    expect(nextUpgrade(99_999)).toBeNull();
   });
 
   it('이번 기부로 새로 열린 것만', () => {
